@@ -57,22 +57,26 @@ func LoadTraceFile(path string) ([]ingest.AgentMessage, error) {
 // RunScenario executes a deterministic multi-agent scenario through the live Engine pipeline.
 // Supported scenarios: "pingpong", "deadlock", "hallucination", "healthy".
 func RunScenario(ctx context.Context, engine *Engine, name string) ([]ingest.Verdict, error) {
-	var msgs []ingest.AgentMessage
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "pingpong":
-		msgs = BuildPingPongScenario("swarm-pingpong-" + fmt.Sprintf("%d", time.Now().Unix()%10000))
-	case "deadlock":
-		msgs = BuildDeadlockScenario("swarm-deadlock-" + fmt.Sprintf("%d", time.Now().Unix()%10000))
-	case "hallucination":
-		msgs = BuildHallucinationScenario("swarm-chpi-" + fmt.Sprintf("%d", time.Now().Unix()%10000))
-	case "healthy":
-		msgs = BuildHealthyScenario("swarm-healthy-" + fmt.Sprintf("%d", time.Now().Unix()%10000))
-	default:
-		return nil, fmt.Errorf("unknown scenario %q (valid: pingpong, deadlock, hallucination, healthy)", name)
+	return RunScenarioWithInterval(ctx, engine, name, 0)
+}
+
+// RunScenarioWithInterval executes a scenario either synchronously (interval <= 0) or
+// paced step-by-step for live WebSocket UI streaming.
+func RunScenarioWithInterval(ctx context.Context, engine *Engine, name string, interval time.Duration) ([]ingest.Verdict, error) {
+	msgs, err := ScenarioMessages(name)
+	if err != nil {
+		return nil, err
 	}
 
 	verdicts := make([]ingest.Verdict, 0, len(msgs))
-	for _, m := range msgs {
+	for i, m := range msgs {
+		if i > 0 && interval > 0 {
+			select {
+			case <-ctx.Done():
+				return verdicts, ctx.Err()
+			case <-time.After(interval):
+			}
+		}
 		v, err := engine.Evaluate(ctx, m)
 		if err != nil {
 			return verdicts, err
@@ -80,6 +84,22 @@ func RunScenario(ctx context.Context, engine *Engine, name string) ([]ingest.Ver
 		verdicts = append(verdicts, v)
 	}
 	return verdicts, nil
+}
+
+// ScenarioMessages constructs the canonical messages for a named scenario.
+func ScenarioMessages(name string) ([]ingest.AgentMessage, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "pingpong":
+		return BuildPingPongScenario("swarm-pingpong-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	case "deadlock":
+		return BuildDeadlockScenario("swarm-deadlock-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	case "hallucination":
+		return BuildHallucinationScenario("swarm-chpi-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	case "healthy":
+		return BuildHealthyScenario("swarm-healthy-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	default:
+		return nil, fmt.Errorf("unknown scenario %q (valid: pingpong, deadlock, hallucination, healthy)", name)
+	}
 }
 
 // BuildPingPongScenario produces a realistic Planner -> Coder <-> Reviewer infinite ping-pong trace.

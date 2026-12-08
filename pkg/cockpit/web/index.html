@@ -39,6 +39,7 @@
           <button type="button" id="btn-sim-pingpong" class="btn btn-secondary">Sim Loop</button>
           <button type="button" id="btn-sim-deadlock" class="btn btn-secondary">Sim Deadlock</button>
           <button type="button" id="btn-sim-chpi" class="btn btn-secondary">Sim CHPI</button>
+          <a id="btn-export-trace" href="/api/export/trace" download="swarmpulse_trace.jsonl" class="btn btn-secondary">Export Trace</a>
           <button type="button" id="btn-reset-all" class="btn btn-danger">Reset</button>
         </div>
       </div>
@@ -79,6 +80,11 @@
       <button type="button" role="tab" aria-selected="false" data-tab="console" class="tab-btn">Ingest &amp; Breaker</button>
 
       <div class="trace-filter">
+        <div class="scrubber-wrap">
+          <label for="time-scrubber" class="scrubber-label tabular" id="scrubber-readout">Live</label>
+          <input id="time-scrubber" type="range" min="0" max="0" value="0" class="scrubber-range" aria-label="Time-travel replay scrubber">
+          <button type="button" id="btn-scrubber-live" class="btn btn-secondary hidden">Live</button>
+        </div>
         <label for="trace-select" class="sr-only">Filter by Trace ID</label>
         <select id="trace-select" class="select-input">
           <option value="">All Traces</option>

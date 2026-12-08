@@ -1,0 +1,41 @@
+services:
+  swarmpulse:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "4318:4318"
+      - "8080:8080"
+      - "8585:8585"
+    command:
+      [
+        "monitor",
+        "--listen", ":4318",
+        "--cockpit",
+        "--cockpit-port", "8585",
+        "--record", "/data/swarmpulse_live.jsonl"
+      ]
+    volumes:
+      - swarmpulse_data:/data
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - swarmpulse
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=swarmpulse
+    depends_on:
+      - prometheus
+
+volumes:
+  swarmpulse_data:

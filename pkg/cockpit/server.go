@@ -1,12 +1,14 @@
 package cockpit
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/alexandrmotologa/swarmpulse/pkg/config"
 	"github.com/alexandrmotologa/swarmpulse/pkg/ingest"
@@ -128,10 +130,32 @@ func NewHandler(engine *sentinel.Engine) http.Handler {
 			return
 		}
 		var body struct {
-			Scenario string `json:"scenario"`
+			Scenario   string `json:"scenario"`
+			Stream     bool   `json:"stream"`
+			IntervalMS int    `json:"interval_ms"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if body.Stream {
+			if _, err := sentinel.ScenarioMessages(body.Scenario); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			interval := time.Duration(body.IntervalMS) * time.Millisecond
+			if interval <= 0 {
+				interval = 320 * time.Millisecond
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_, _ = sentinel.RunScenarioWithInterval(ctx, engine, body.Scenario, interval)
+			}()
+			writeJSON(w, http.StatusAccepted, map[string]any{
+				"scenario": body.Scenario,
+				"streamed": true,
+			})
 			return
 		}
 		verdicts, err := sentinel.RunScenario(r.Context(), engine, body.Scenario)
@@ -144,6 +168,19 @@ func NewHandler(engine *sentinel.Engine) http.Handler {
 			"count":    len(verdicts),
 			"verdicts": verdicts,
 		})
+	})
+
+	mux.HandleFunc("/api/export/trace", func(w http.ResponseWriter, r *http.Request) {
+		traceID := strings.TrimSpace(r.URL.Query().Get("trace_id"))
+		filename := "swarmpulse_trace.jsonl"
+		if traceID != "" {
+			filename = traceID + ".jsonl"
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Content-Disposition", "attachment; filename=\""+filename+"\"")
+		if err := engine.ExportTraceJSONL(w, traceID); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 	})
 
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {

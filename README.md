@@ -6,13 +6,14 @@ Real-time observability daemon, transparent reverse proxy, and circuit breaker f
 
 ## Capabilities
 
-- **Multi-Framework Ingestion and Proxy**: Accepts OTLP/HTTP JSON traces (`/v1/traces`), direct structured messages (`/v1/messages`, `/api/v1/ingest`), native LangGraph, CrewAI, AutoGen, and OpenAI Swarm envelopes, and runs as a transparent HTTP proxy (`--proxy-listen`) with inline arbitration injection and HTTP 429 hard-kill enforcement.
+- **Multi-Framework Ingestion and Proxy**: Accepts OTLP/HTTP JSON traces (`/v1/traces`), direct structured messages (`/v1/messages`, `/api/v1/ingest`), native LangGraph, CrewAI, AutoGen, OpenAI Swarm, and OpenAI/Anthropic `/v1/chat/completions` payloads. Runs as a transparent HTTP and WebSocket reverse proxy (`--proxy-listen`) with inline arbitration injection, upstream usage extraction, and HTTP 429 / WS 1008 enforcement.
 - **Causal DAG and Lamport Vector Clocks**: Tracks partial-order causality (`happens_before`, `concurrent`) and delegation tree depth across asynchronous agent handoffs using a bounded ring-buffer store (`--max-events`).
-- **Sub-Millisecond Ping-Pong Loop Detection**: Projects messages into 256-dimensional L2-normalized semantic vectors (`HashEmbedder`, or optional remote `/v1/embeddings`) and flags both 2-agent alternating loops and N-agent circular chatter when rolling semantic novelty falls below `novelty_epsilon`.
-- **Tarjan SCC Deadlock Detection**: Maintains an in-memory task lifecycle state machine (`SUBMITTED`, `IN_PROGRESS`, `WAITING_FOR_PEER`, `COMPLETED`, `FAILED`, `BROKEN`) and Wait-For Graph, running Tarjan's SCC solver in O(V+E) time alongside an orphaned task TTL monitor.
-- **Cascading Hallucination Propagation Index (CHPI)**: Scores semantic drift from the root task query scaled by delegation depth (`(1 - cos(e(m), e(Q))) * log2(2 + depth)`) to identify the corrupting agent node.
-- **FinOps, Prometheus, and Webhooks**: Tracks token burn rate, per-agent USD cost, estimated savings from broken loops, OpenMetrics exposition at `/metrics`, and cooldown-deduplicated Slack/PagerDuty/HTTP webhook alerts.
-- **Embedded Web Cockpit (:8585)**: Serves an interactive force-directed swarm topology canvas, Lamport vector clock waterfall, novelty and CHPI time-series charts, framework payload tester, and live circuit-breaker controls over HTTP and WebSocket (`/ws`).
+- **Ping-Pong and Tool-Call Thrashing Detection**: Projects messages into 256-dimensional L2-normalized semantic vectors (`HashEmbedder`, or optional remote `/v1/embeddings`) to catch 2-agent loops and N-agent circular chatter, and fingerprints `tool_name + normalized_args` to catch single-agent retry loops.
+- **Tarjan SCC Deadlock and Orphan Sweeper**: Maintains an in-memory task lifecycle state machine (`SUBMITTED`, `IN_PROGRESS`, `WAITING_FOR_PEER`, `COMPLETED`, `FAILED`, `BROKEN`), runs Tarjan's SCC solver in O(V+E) time, and sweeps stalled tasks in the background (`--orphan-sweep`) even during total traffic silence.
+- **CHPI Drift and Per-Agent Policy Gates**: Scores semantic drift from the root task query scaled by delegation depth, and enforces per-agent safety gates (`chpi_gate_agents`), blocked edges (`deny_edges`), and per-agent token budgets (`max_tokens_per_agent`).
+- **Flight Recorder, FinOps, Prometheus, and Webhooks**: Supports append-only JSONL flight recording (`--record`), downloads via `/api/export/trace`, tracks USD cost and loop savings at `/metrics`, and dispatches cooldown-deduplicated webhooks.
+- **Embedded Web Cockpit (:8585)**: Serves an interactive force-directed swarm topology canvas, time-travel replay scrubber, Lamport vector clock waterfall with lexical token diff, novelty and CHPI charts, and live breaker controls over HTTP and WebSocket (`/ws`).
+- **Zero-Dependency SDKs and Deployment Stack**: Includes [Python](sdk/python/swarmpulse_client.py) and [TypeScript](sdk/ts/swarmpulse.ts) clients plus a distroless [Dockerfile](deploy/Dockerfile), [docker-compose.yml](deploy/docker-compose.yml), and [Grafana dashboard](deploy/grafana-dashboard.json).
 
 ## Quick Start
 

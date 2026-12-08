@@ -125,7 +125,14 @@ func applyConfigAndOverrides(cfgPath string, breakerMode, webhookURL string, cfg
 		if !setFlags["circuit-breaker"] {
 			cfg.Sentinel.CircuitBreakerMode = loaded.Sentinel.CircuitBreakerMode
 		}
+		if !setFlags["record"] && loaded.RecordPath != "" {
+			cfg.RecordPath = loaded.RecordPath
+		}
+		if !setFlags["orphan-sweep"] && loaded.Sentinel.OrphanSweepIntervalSec > 0 {
+			cfg.Sentinel.OrphanSweepIntervalSec = loaded.Sentinel.OrphanSweepIntervalSec
+		}
 		cfg.Alerts = loaded.Alerts
+		cfg.Policy = loaded.Policy
 		cfg.Sentinel.ArbitrationPrompt = loaded.Sentinel.ArbitrationPrompt
 		cfg.Sentinel.ArbitrationGraceTurns = loaded.Sentinel.ArbitrationGraceTurns
 		cfg.Sentinel.OrphanTTLSeconds = loaded.Sentinel.OrphanTTLSeconds
@@ -157,6 +164,8 @@ func runMonitor(args []string) error {
 	fs.StringVar(&cfg.ProxyTarget, "proxy-target", "", "Upstream agent endpoint URL for transparent proxy")
 	fs.BoolVar(&cfg.CockpitEnabled, "cockpit", false, "Enable embedded Web Cockpit server")
 	fs.IntVar(&cfg.CockpitPort, "cockpit-port", cfg.CockpitPort, "Web Cockpit HTTP port")
+	fs.StringVar(&cfg.RecordPath, "record", "", "Optional append-only JSONL flight recorder path")
+	fs.IntVar(&cfg.Sentinel.OrphanSweepIntervalSec, "orphan-sweep", cfg.Sentinel.OrphanSweepIntervalSec, "Background orphan task sweep interval in seconds (0 disables)")
 	breakerStr := fs.String("circuit-breaker", string(cfg.Sentinel.CircuitBreakerMode), "Circuit breaker mode: monitor | arbitrate | kill")
 	webhook := fs.String("webhook", "", "Optional Slack/PagerDuty/HTTP webhook alert URL")
 	if err := fs.Parse(args); err != nil {
@@ -241,6 +250,7 @@ func runCockpit(args []string) error {
 	fs := flag.NewFlagSet("cockpit", flag.ContinueOnError)
 	cfgPath := bindCommonFlags(fs, &cfg)
 	fs.IntVar(&cfg.CockpitPort, "port", cfg.CockpitPort, "Web Cockpit HTTP port")
+	fs.StringVar(&cfg.RecordPath, "record", "", "Optional append-only JSONL flight recorder path")
 	traceFile := fs.String("trace", "", "Optional trace JSON/JSONL file to preload into the cockpit")
 	breakerStr := fs.String("circuit-breaker", string(cfg.Sentinel.CircuitBreakerMode), "Circuit breaker mode: monitor | arbitrate | kill")
 	if err := fs.Parse(args); err != nil {

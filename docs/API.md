@@ -44,7 +44,8 @@ Response (`200 OK` when allowed, `429 Too Many Requests` when circuit-broken):
 - `POST /api/breaker/mode`: Body `{"mode": "monitor" | "arbitrate" | "kill"}`. Switches breaker policy live.
 - `POST /api/breaker/trip`: Body `{"trace_id": "...", "source": "...", "target": "...", "reason": "..."}`. Manually breaks an edge or trace.
 - `POST /api/breaker/reset`: Body `{"trace_id": "...", "source": "...", "target": "...", "all": false}`. Resets tripped edges or clears all state when `all: true`.
-- `POST /api/scenarios/run`: Body `{"scenario": "pingpong" | "deadlock" | "hallucination" | "healthy"}`. Runs a real trace scenario through the engine.
+- `POST /api/scenarios/run`: Body `{"scenario": "pingpong" | "deadlock" | "hallucination" | "healthy", "stream": false, "interval_ms": 320}`. Runs synchronously when `stream` is false, or streams step-by-step over WebSocket (`202 Accepted`) when `stream` is true.
+- `GET /api/export/trace?trace_id=...`: Downloads active causal DAG history as JSONL compatible with `swarmpulse audit`.
 - `GET /ws`: RFC 6455 WebSocket stream pushing `snapshot`, `message`, `incident`, and `reset` events.
 - `GET /metrics`: Prometheus exposition format (`swarmpulse_messages_total`, `swarmpulse_loops_detected_total`, `swarmpulse_deadlocks_detected_total`, `swarmpulse_hallucinations_detected_total`, `swarmpulse_cost_saved_usd_total`, `swarmpulse_memory_rss_bytes`, and related gauges).
 - `GET /healthz`: Returns `{"status": "ok"}`.

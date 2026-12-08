@@ -31,6 +31,7 @@ const (
 	FrameworkCrewAI      Framework = "crewai"
 	FrameworkAutoGen     Framework = "autogen"
 	FrameworkOpenAISwarm Framework = "openai-swarm"
+	FrameworkLLMProxy    Framework = "llm-gateway"
 )
 
 // AgentMessage is the canonical normalized event representing one inter-agent communication step.
@@ -42,6 +43,8 @@ type AgentMessage struct {
 	SourceAgent  string            `json:"source_agent"`
 	TargetAgent  string            `json:"target_agent"`
 	Content      string            `json:"content"`
+	ToolName     string            `json:"tool_name,omitempty"`
+	ToolArgs     string            `json:"tool_args,omitempty"`
 	RootQuery    string            `json:"root_query,omitempty"`
 	State        TaskState         `json:"state,omitempty"`
 	WaitingFor   string            `json:"waiting_for,omitempty"`

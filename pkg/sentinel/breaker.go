@@ -13,8 +13,11 @@ type IncidentType string
 
 const (
 	IncidentPingPong      IncidentType = "PING_PONG_LOOP"
+	IncidentToolThrash    IncidentType = "TOOL_CALL_THRASH"
 	IncidentDeadlock      IncidentType = "DEADLOCK_SCC"
 	IncidentHallucination IncidentType = "HALLUCINATION_CASCADE"
+	IncidentSafetyGate    IncidentType = "CHPI_SAFETY_GATE"
+	IncidentPolicyDeny    IncidentType = "POLICY_DENIED"
 	IncidentOrphanTask    IncidentType = "ORPHAN_TASK"
 	IncidentBudgetCap     IncidentType = "TOKEN_BUDGET_EXCEEDED"
 )
@@ -183,6 +186,31 @@ func (b *CircuitBreaker) HandleAnomaly(traceID, source, target string, incType I
 		b.incidents = append(b.incidents, inc)
 	}
 	return decision, inc
+}
+
+// RecordDirectIncident appends an asynchronous background incident (such as an orphan sweep)
+// without altering synchronous request-path breaker strikes.
+func (b *CircuitBreaker) RecordDirectIncident(traceID string, incType IncidentType, severity string, agents []string, summary, actionTaken string) Incident {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.incidentSeq++
+	inc := Incident{
+		ID:          fmt.Sprintf("inc-%04d", b.incidentSeq),
+		TraceID:     traceID,
+		Type:        incType,
+		Severity:    severity,
+		Agents:      agents,
+		Summary:     summary,
+		ActionTaken: actionTaken,
+		Active:      true,
+		Timestamp:   time.Now().UTC(),
+	}
+	if len(b.incidents) >= b.maxIncidents {
+		b.incidents = append(b.incidents[1:], inc)
+	} else {
+		b.incidents = append(b.incidents, inc)
+	}
+	return inc
 }
 
 // ForceTrip manually breaks a trace or agent pair from the Cockpit or API.

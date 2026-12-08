@@ -17,7 +17,14 @@ swarmpulse monitor \
 
 When `arbitrate` triggers, `swarmpulse` sets `X-SwarmPulse-Action: arbitrate`, adds `X-SwarmPulse-Arbitration`, and appends a system arbitration message into JSON `messages` arrays (or prepends the directive to `content`). When escalated to `kill`, the proxy returns HTTP `429` before forwarding to upstream.
 
-## 2. LangGraph
+For standard OpenAI (`/v1/chat/completions`) or Anthropic (`/v1/messages`) wire traffic, pass optional routing headers (`X-Swarm-Agent`, `X-Swarm-Target`, `X-Swarm-Trace-Id`) to attribute multi-agent hops and extract upstream response token `usage` automatically. WebSocket connections (`Upgrade: websocket`) are bridged bidirectionally with inline text-frame inspection and close code `1008` on circuit-breaker trips.
+
+## 2. Zero-Dependency SDKs
+
+- Python: [sdk/python/swarmpulse_client.py](../sdk/python/swarmpulse_client.py) (uses stdlib `urllib.request`, includes `guard_handoff` decorator and `emit_langgraph` / `emit_crewai` helpers).
+- TypeScript: [sdk/ts/swarmpulse.ts](../sdk/ts/swarmpulse.ts) (uses native `fetch` with typed verdicts).
+
+## 3. LangGraph
 
 Emit node transitions directly to `POST http://localhost:4318/v1/messages`:
 

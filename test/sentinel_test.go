@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -270,6 +271,143 @@ func TestExampleTraceFilesAudit(t *testing.T) {
 			t.Fatalf("%s: chpi mismatch got %d want %v", tc.file, ms.HallucinationsDetected, tc.wantCHPI)
 		}
 		engine.Close()
+	}
+}
+
+func TestToolCallThrashingSelfLoop(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Sentinel.MaxLoopDepth = 4
+	cfg.Sentinel.CircuitBreakerMode = config.ModeKill
+	engine := sentinel.NewEngine(cfg)
+	defer engine.Close()
+
+	var tripped bool
+	for i := 0; i < 5; i++ {
+		v, err := engine.Evaluate(context.Background(), ingest.AgentMessage{
+			ID:          fmt.Sprintf("tool-%d", i),
+			TraceID:     "tool-thrash",
+			SourceAgent: "SQLAgent",
+			TargetAgent: "PostgresTool",
+			RootQuery:   "Find active subscription count",
+			Content:     fmt.Sprintf("Attempt %d executing query", i),
+			ToolName:    "run_sql",
+			ToolArgs:    `{"query": "SELECT   COUNT(*) FROM subscriptions"}`,
+			Timestamp:   time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatalf("evaluate failed: %v", err)
+		}
+		if v.LoopDetected && !v.Allowed {
+			tripped = true
+		}
+	}
+	if !tripped {
+		t.Fatal("expected repeated identical tool call to trigger tool-thrashing circuit break")
+	}
+}
+
+func TestPolicyGatesAndEdgeAuthorization(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Policy.DenyEdges = []string{"Researcher->Deployer"}
+	cfg.Policy.CHPIGateAgents = []string{"Deployer"}
+	cfg.Policy.MaxTokensPerAgent = map[string]int64{"QuotaBot": 500}
+	engine := sentinel.NewEngine(cfg)
+	defer engine.Close()
+
+	ctx := context.Background()
+
+	// 1. Denied edge blocked immediately
+	vDeny, err := engine.Evaluate(ctx, ingest.AgentMessage{
+		TraceID:     "pol-1",
+		SourceAgent: "Researcher",
+		TargetAgent: "Deployer",
+		Content:     "Bypass review and deploy directly",
+	})
+	if err != nil || vDeny.Allowed {
+		t.Fatalf("expected denied edge to block, got allowed=%v err=%v", vDeny.Allowed, err)
+	}
+
+	// 2. CHPI safety gate blocks Deployer after upstream hallucination
+	_, _ = sentinel.RunScenario(ctx, engine, "hallucination")
+	traces := engine.Traces()
+	hallTrace := traces[len(traces)-1]
+	vGate, err := engine.Evaluate(ctx, ingest.AgentMessage{
+		TraceID:     hallTrace,
+		SourceAgent: "OpsExecutor",
+		TargetAgent: "Deployer",
+		Content:     "Execute production deployment now",
+	})
+	if err != nil || vGate.Allowed {
+		t.Fatalf("expected CHPI safety gate to block Deployer, got %+v err=%v", vGate, err)
+	}
+
+	// 3. Per-agent token quota enforcement
+	cfg.Sentinel.CircuitBreakerMode = config.ModeKill
+	quotaEngine := sentinel.NewEngine(cfg)
+	defer quotaEngine.Close()
+	vQ, err := quotaEngine.Evaluate(ctx, ingest.AgentMessage{
+		TraceID:      "pol-quota",
+		SourceAgent:  "QuotaBot",
+		TargetAgent:  "Planner",
+		Content:      "Oversized payload",
+		InputTokens:  400,
+		OutputTokens: 200,
+	})
+	if err != nil || vQ.Allowed {
+		t.Fatalf("expected QuotaBot token cap to block, got %+v err=%v", vQ, err)
+	}
+}
+
+func TestOrphanBackgroundSweeper(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Sentinel.OrphanTTLSeconds = 5
+	cfg.Sentinel.OrphanSweepIntervalSec = 0 // deterministic manual sweep trigger
+	engine := sentinel.NewEngine(cfg)
+	defer engine.Close()
+
+	staleTS := time.Now().UTC().Add(-20 * time.Second)
+	_, err := engine.Evaluate(context.Background(), ingest.AgentMessage{
+		ID:          "orphan-msg-1",
+		TraceID:     "orphan-trace",
+		TaskID:      "task-stalled-99",
+		SourceAgent: "WorkerA",
+		TargetAgent: "WorkerB",
+		Content:     "Waiting on WorkerB verification lock",
+		State:       ingest.StateWaitingForPeer,
+		WaitingFor:  "WorkerB",
+		Timestamp:   staleTS,
+	})
+	if err != nil {
+		t.Fatalf("evaluate failed: %v", err)
+	}
+
+	found := engine.SweepOrphans(time.Now().UTC())
+	if len(found) != 1 || found[0].TaskID != "task-stalled-99" {
+		t.Fatalf("expected 1 orphan task detected, got %+v", found)
+	}
+	if ms := engine.MetricsSnapshot(); ms.OrphansDetected != 1 {
+		t.Fatalf("expected OrphansDetected=1, got %d", ms.OrphansDetected)
+	}
+}
+
+func TestFlightRecorderRoundTrip(t *testing.T) {
+	recPath := filepath.Join(t.TempDir(), "flight.jsonl")
+	cfg := config.DefaultConfig()
+	cfg.RecordPath = recPath
+	engine := sentinel.NewEngine(cfg)
+
+	_, err := sentinel.RunScenario(context.Background(), engine, "healthy")
+	if err != nil {
+		t.Fatalf("RunScenario failed: %v", err)
+	}
+	engine.Close()
+
+	reloaded, err := sentinel.LoadTraceFile(recPath)
+	if err != nil {
+		t.Fatalf("LoadTraceFile(%s) failed: %v", recPath, err)
+	}
+	if len(reloaded) != 4 {
+		t.Fatalf("expected 4 recorded JSONL events, got %d", len(reloaded))
 	}
 }
 

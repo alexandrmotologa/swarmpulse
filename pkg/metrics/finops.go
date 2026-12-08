@@ -82,6 +82,7 @@ type Tracker struct {
 	lastNovelty float64
 	lastCHPI    float64
 	traceTokens map[string]int64
+	agentTokens map[string]int64
 	recentBurn  []tokenSample
 }
 
@@ -89,6 +90,7 @@ type Tracker struct {
 func NewTracker() *Tracker {
 	return &Tracker{
 		traceTokens: make(map[string]int64),
+		agentTokens: make(map[string]int64),
 		recentBurn:  make([]tokenSample, 0, 128),
 	}
 }
@@ -113,8 +115,9 @@ func EstimateCost(model string, inputTokens, outputTokens int, content string) (
 	return int64(inTok + outTok), cost
 }
 
-// RecordMessage updates counters and rolling burn rate for one evaluated message.
-func (t *Tracker) RecordMessage(traceID string, tokens int64, costUSD, savedUSD, novelty, chpi float64, evalUS int64, allowed bool, action string, loop, deadlock, hallucination bool) int64 {
+// RecordMessage updates counters and rolling burn rate for one evaluated message,
+// returning the cumulative tokens for the trace and for sourceAgent.
+func (t *Tracker) RecordMessage(traceID, sourceAgent string, tokens int64, costUSD, savedUSD, novelty, chpi float64, evalUS int64, allowed bool, action string, loop, deadlock, hallucination bool) (int64, int64) {
 	t.totalMessages.Add(1)
 	if allowed {
 		t.allowedMessages.Add(1)
@@ -157,8 +160,13 @@ func (t *Tracker) RecordMessage(traceID string, tokens int64, costUSD, savedUSD,
 	if len(t.traceTokens) > 1000 {
 		t.traceTokens = make(map[string]int64)
 	}
+	if len(t.agentTokens) > 1000 {
+		t.agentTokens = make(map[string]int64)
+	}
 	t.traceTokens[traceID] += tokens
 	traceTotal := t.traceTokens[traceID]
+	t.agentTokens[sourceAgent] += tokens
+	agentTotal := t.agentTokens[sourceAgent]
 
 	t.recentBurn = append(t.recentBurn, tokenSample{ts: now, tokens: tokens})
 	cutoff := now.Add(-10 * time.Second)
@@ -169,7 +177,7 @@ func (t *Tracker) RecordMessage(traceID string, tokens int64, costUSD, savedUSD,
 	if trim > 0 {
 		t.recentBurn = append(t.recentBurn[:0], t.recentBurn[trim:]...)
 	}
-	return traceTotal
+	return traceTotal, agentTotal
 }
 
 // RecordOrphans increments the orphan detection counter.
@@ -252,6 +260,7 @@ func (t *Tracker) Reset() {
 	t.lastNovelty = 0
 	t.lastCHPI = 0
 	t.traceTokens = make(map[string]int64)
+	t.agentTokens = make(map[string]int64)
 	t.recentBurn = t.recentBurn[:0]
 }
 

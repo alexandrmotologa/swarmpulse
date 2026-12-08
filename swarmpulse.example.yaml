@@ -5,6 +5,7 @@ proxy_target: "http://127.0.0.1:9000"
 cockpit_enabled: true
 cockpit_port: 8585
 max_events: 5000
+record_path: ""
 
 sentinel:
   circuit_breaker_mode: "arbitrate" # monitor | arbitrate | kill
@@ -13,9 +14,17 @@ sentinel:
   chpi_threshold: 1.45
   chpi_delta_threshold: 0.60
   orphan_ttl_seconds: 30
+  orphan_sweep_interval_seconds: 2
   arbitration_grace_turns: 2
   max_session_tokens: 250000
   arbitration_prompt: "Supervisor: You are in a repetitive loop. Summarize existing findings, resolve open contradictions, and produce the final output immediately."
+
+policy:
+  chpi_gate_agents:
+    - "Deployer"
+    - "TerraformAgent"
+  deny_edges: []
+  max_tokens_per_agent: {}
 
 alerts:
   webhook_urls: []

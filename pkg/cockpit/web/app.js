@@ -11,6 +11,7 @@
     selectedTrace: "",
     selectedNodeId: null,
     activeTab: "topology",
+    replayStep: null, // null = live tail; integer = time-travel index
     simNodes: {}, // id -> { x, y, vx, vy, pinned }
     pulses: [],   // animated message pulses along edges
     dragNode: null
@@ -98,7 +99,11 @@
     chpiChart: document.getElementById("chpi-chart"),
     ingestPayload: document.getElementById("ingest-payload"),
     ingestResponse: document.getElementById("ingest-response"),
-    activeBreaksList: document.getElementById("active-breaks-list")
+    activeBreaksList: document.getElementById("active-breaks-list"),
+    timeScrubber: document.getElementById("time-scrubber"),
+    scrubberReadout: document.getElementById("scrubber-readout"),
+    btnScrubberLive: document.getElementById("btn-scrubber-live"),
+    btnExportTrace: document.getElementById("btn-export-trace")
   };
 
   // Initialize payload box
@@ -148,7 +153,8 @@
   document.getElementById("btn-sim-healthy").addEventListener("click", () => runScenario("healthy"));
 
   async function runScenario(scenario) {
-    await postJSON("/api/scenarios/run", { scenario });
+    state.replayStep = null;
+    await postJSON("/api/scenarios/run", { scenario, stream: true, interval_ms: 320 });
     await fetchSnapshot();
   }
 
@@ -157,6 +163,7 @@
     state.simNodes = {};
     state.selectedNodeId = null;
     state.selectedTrace = "";
+    state.replayStep = null;
     els.messageDetail.classList.add("hidden");
     await fetchSnapshot();
   });
@@ -165,7 +172,27 @@
     state.selectedTrace = els.traceSelect.value;
     state.simNodes = {};
     state.selectedNodeId = null;
+    state.replayStep = null;
+    els.btnExportTrace.href = state.selectedTrace
+      ? "/api/export/trace?trace_id=" + encodeURIComponent(state.selectedTrace)
+      : "/api/export/trace";
     await fetchSnapshot();
+  });
+
+  els.timeScrubber.addEventListener("input", () => {
+    const val = Number(els.timeScrubber.value);
+    const total = (state.snapshot.edges || []).length;
+    if (val >= total) {
+      state.replayStep = null;
+    } else {
+      state.replayStep = val;
+    }
+    renderAll();
+  });
+
+  els.btnScrubberLive.addEventListener("click", () => {
+    state.replayStep = null;
+    renderAll();
   });
 
   // Preset buttons
@@ -240,7 +267,30 @@
     renderAll();
   }
 
+  function activeEdgesView() {
+    const all = state.snapshot.edges || [];
+    if (state.replayStep === null || state.replayStep >= all.length) {
+      return all;
+    }
+    return all.slice(0, Math.max(0, state.replayStep));
+  }
+
+  function renderScrubber() {
+    const total = (state.snapshot.edges || []).length;
+    els.timeScrubber.max = String(total);
+    if (state.replayStep === null || state.replayStep >= total) {
+      els.timeScrubber.value = String(total);
+      els.scrubberReadout.textContent = total > 0 ? `Live (${total}/${total})` : "Live";
+      els.btnScrubberLive.classList.add("hidden");
+    } else {
+      els.timeScrubber.value = String(state.replayStep);
+      els.scrubberReadout.textContent = `Step ${state.replayStep}/${total}`;
+      els.btnScrubberLive.classList.remove("hidden");
+    }
+  }
+
   function renderAll() {
+    renderScrubber();
     renderKPIs();
     renderTraceOptions();
     renderIncidents();
@@ -353,7 +403,7 @@
   }
 
   function renderWaterfall() {
-    const edges = state.snapshot.edges || [];
+    const edges = activeEdgesView();
     els.waterfallCount.textContent = `${edges.length} events`;
     if (edges.length === 0) {
       els.waterfallTbody.innerHTML = '<tr><td colspan="9" class="muted center-cell">No events yet.</td></tr>';
@@ -384,15 +434,49 @@
     els.waterfallTbody.querySelectorAll("tr[data-seq]").forEach((tr) => {
       tr.addEventListener("click", () => {
         const seq = Number(tr.dataset.seq);
-        const edge = edges.find((x) => x.seq === seq);
+        const idx = edges.findIndex((x) => x.seq === seq);
+        const edge = edges[idx];
         if (!edge) return;
+        const prevEdge = findPreviousTurnInPair(edges, idx);
+        const diffHtml = prevEdge ? renderTokenDiff(prevEdge.full_content, edge.full_content) : "";
         els.messageDetail.classList.remove("hidden");
         els.messageDetail.innerHTML = `
           <div><strong>Message #${edge.seq} (${escapeHtml(edge.message_id)})</strong> | Framework: <code>${escapeHtml(edge.framework)}</code> | Model: <code>${escapeHtml(edge.model || "n/a")}</code> | Tokens: ${edge.tokens} ($${edge.cost_usd.toFixed(5)})</div>
           ${edge.reason ? `<div class="accent-amber" style="margin-top:6px;"><strong>Sentinel Reason:</strong> ${escapeHtml(edge.reason)}</div>` : ""}
-          <pre class="code-output" style="margin-top:8px;">${escapeHtml(edge.full_content)}</pre>`;
+          <pre class="code-output" style="margin-top:8px;">${escapeHtml(edge.full_content)}</pre>
+          ${diffHtml}`;
       });
     });
+  }
+
+  function findPreviousTurnInPair(edges, idx) {
+    const cur = edges[idx];
+    for (let i = idx - 1; i >= 0; i--) {
+      const p = edges[i];
+      if ((p.source === cur.source && p.target === cur.target) || (p.source === cur.target && p.target === cur.source)) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  function renderTokenDiff(prevText, curText) {
+    const prevSet = new Set((prevText || "").toLowerCase().match(/[a-z0-9_]+/g) || []);
+    const curTokens = (curText || "").match(/[a-zA-Z0-9_]+/g) || [];
+    if (curTokens.length === 0) return "";
+    let sharedCount = 0;
+    const chips = curTokens.map((tok) => {
+      const isShared = prevSet.has(tok.toLowerCase());
+      if (isShared) sharedCount++;
+      const cls = isShared ? "tok-shared" : "tok-novel";
+      return `<span class="tok-chip ${cls}">${escapeHtml(tok)}</span>`;
+    }).join("");
+    const pct = Math.round((sharedCount / curTokens.length) * 100);
+    return `
+      <div style="margin-top:10px;">
+        <div class="muted" style="margin-bottom:4px;"><strong>Lexical Overlap vs Previous Pair Turn:</strong> ${pct}% repeated (${sharedCount}/${curTokens.length} tokens) <span class="tok-chip tok-shared">repeated</span><span class="tok-chip tok-novel">novel</span></div>
+        <div>${chips}</div>
+      </div>`;
   }
 
   function renderActiveBreaks() {
@@ -530,8 +614,8 @@
     stepTopology(rect.width, rect.height);
 
     const nodes = state.snapshot.nodes || [];
-    const edges = state.snapshot.edges || [];
-    const waitEdges = state.snapshot.wait_edges || [];
+    const edges = activeEdgesView();
+    const waitEdges = state.replayStep === null ? (state.snapshot.wait_edges || []) : [];
 
     // Draw aggregated communication edges
     const edgeMap = new Map();
@@ -669,7 +753,7 @@
 
   // Time-series charts (Novelty Delta and CHPI)
   function drawTimeSeriesCharts() {
-    const edges = (state.snapshot.edges || []).slice(-60);
+    const edges = activeEdgesView().slice(-60);
     drawMetricChart(els.noveltyChart, edges.map((e) => e.novelty_delta), 1.0, 0.15, "#38bdf8", "#f87171", "below");
     const maxChpi = Math.max(1.8, ...edges.map((e) => e.chpi || 0));
     drawMetricChart(els.chpiChart, edges.map((e) => e.chpi), maxChpi, 1.45, "#a78bfa", "#f87171", "above");

@@ -42,7 +42,14 @@ func DecodePayload(raw []byte) ([]AgentMessage, error) {
 		return ParseOTLPTraces(trimmed)
 	}
 
-	// 2. Batch envelope { "messages": [...] } without single-message LangGraph keys
+	// 2. OpenAI / Anthropic LLM Gateway wire request (model + messages)
+	if hasAnyKey(rawMap, "model") && hasAnyKey(rawMap, "messages") {
+		if msg, ok := parseLLMChatRequest(trimmed); ok {
+			return []AgentMessage{msg}, nil
+		}
+	}
+
+	// 3. Batch envelope { "messages": [...] } without single-message LangGraph/AutoGen/LLM keys
 	if msgRaw, hasMsgs := rawMap["messages"]; hasMsgs {
 		if _, isLG := rawMap["thread_id"]; !isLG {
 			if _, isGraph := rawMap["graph_id"]; !isGraph {
@@ -53,35 +60,35 @@ func DecodePayload(raw []byte) ([]AgentMessage, error) {
 		}
 	}
 
-	// 3. LangGraph state transition / node handoff
+	// 4. LangGraph state transition / node handoff
 	if hasAnyKey(rawMap, "graph_id", "thread_id", "next_node", "langgraph_node") {
 		if msg, ok := parseLangGraph(trimmed); ok {
 			return []AgentMessage{msg}, nil
 		}
 	}
 
-	// 4. CrewAI task delegation
+	// 5. CrewAI task delegation
 	if hasAnyKey(rawMap, "crew_id", "coworker", "crew_task", "delegated_by") {
 		if msg, ok := parseCrewAI(trimmed); ok {
 			return []AgentMessage{msg}, nil
 		}
 	}
 
-	// 5. OpenAI Swarm tool-call handoff
+	// 6. OpenAI Swarm tool-call handoff
 	if hasAnyKey(rawMap, "target_agent", "transfer_to", "tool_calls") && hasAnyKey(rawMap, "sender", "agent") {
 		if msg, ok := parseOpenAISwarm(trimmed); ok {
 			return []AgentMessage{msg}, nil
 		}
 	}
 
-	// 6. AutoGen GroupChat / ConversableAgent message
+	// 7. AutoGen GroupChat / ConversableAgent message
 	if hasAnyKey(rawMap, "sender", "recipient", "chat_id") {
 		if msg, ok := parseAutoGen(trimmed); ok {
 			return []AgentMessage{msg}, nil
 		}
 	}
 
-	// 7. Canonical AgentMessage fallback
+	// 8. Canonical AgentMessage fallback
 	var msg AgentMessage
 	if err := json.Unmarshal(trimmed, &msg); err != nil {
 		return nil, fmt.Errorf("decode canonical agent message: %w", err)
@@ -305,9 +312,14 @@ func parseOpenAISwarm(raw []byte) (AgentMessage, bool) {
 	src := firstNonEmpty(p.Sender, p.Agent)
 	dst := firstNonEmpty(p.TargetAgent, p.TransferTo)
 	content := p.Content
+	var toolName, toolArgs string
 	for _, tc := range p.ToolCalls {
 		if strings.HasPrefix(tc.Function.Name, "transfer_to_") && dst == "" {
 			dst = strings.TrimPrefix(tc.Function.Name, "transfer_to_")
+		}
+		if toolName == "" && tc.Function.Name != "" {
+			toolName = tc.Function.Name
+			toolArgs = tc.Function.Arguments
 		}
 		if content == "" && tc.Function.Arguments != "" {
 			content = tc.Function.Arguments
@@ -321,6 +333,8 @@ func parseOpenAISwarm(raw []byte) (AgentMessage, bool) {
 		SourceAgent:  src,
 		TargetAgent:  dst,
 		Content:      content,
+		ToolName:     toolName,
+		ToolArgs:     toolArgs,
 		RootQuery:    p.RootQuery,
 		State:        TaskState(strings.ToUpper(p.State)),
 		WaitingFor:   p.WaitingFor,
@@ -343,4 +357,88 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+type llmChatMessage struct {
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+	Content   any    `json:"content"`
+	ToolCalls []struct {
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+}
+
+type llmChatRequest struct {
+	Model    string           `json:"model"`
+	System   string           `json:"system"`
+	Messages []llmChatMessage `json:"messages"`
+	Metadata map[string]any   `json:"metadata"`
+}
+
+func parseLLMChatRequest(raw []byte) (AgentMessage, bool) {
+	var req llmChatRequest
+	if err := json.Unmarshal(raw, &req); err != nil || len(req.Messages) == 0 {
+		return AgentMessage{}, false
+	}
+	var rootQuery string
+	for _, m := range req.Messages {
+		if m.Role == "user" {
+			rootQuery = extractContentString(m.Content)
+			if rootQuery != "" {
+				break
+			}
+		}
+	}
+	last := req.Messages[len(req.Messages)-1]
+	content := extractContentString(last.Content)
+	src := firstNonEmpty(last.Name, last.Role, "llm-agent")
+	dst := req.Model
+	var toolName, toolArgs string
+	for _, tc := range last.ToolCalls {
+		if tc.Function.Name != "" {
+			toolName = tc.Function.Name
+			toolArgs = tc.Function.Arguments
+			if strings.HasPrefix(toolName, "transfer_to_") {
+				dst = strings.TrimPrefix(toolName, "transfer_to_")
+			}
+			if content == "" {
+				content = toolName + "(" + toolArgs + ")"
+			}
+			break
+		}
+	}
+	msg := AgentMessage{
+		SourceAgent: src,
+		TargetAgent: dst,
+		Content:     content,
+		ToolName:    toolName,
+		ToolArgs:    toolArgs,
+		RootQuery:   rootQuery,
+		Framework:   FrameworkLLMProxy,
+		Model:       req.Model,
+	}
+	msg.Normalize()
+	return msg, true
+}
+
+func extractContentString(v any) string {
+	switch val := v.(type) {
+	case string:
+		return val
+	case []any:
+		var parts []string
+		for _, item := range val {
+			if m, ok := item.(map[string]any); ok {
+				if txt, ok := m["text"].(string); ok && txt != "" {
+					parts = append(parts, txt)
+				}
+			}
+		}
+		return strings.Join(parts, "\n")
+	default:
+		return ""
+	}
 }

@@ -26,23 +26,33 @@ type Config struct {
 	CockpitEnabled bool           `json:"cockpit_enabled"`
 	CockpitPort    int            `json:"cockpit_port"`
 	MaxEvents      int            `json:"max_events"`
+	RecordPath     string         `json:"record_path"`
 	Sentinel       SentinelConfig `json:"sentinel"`
+	Policy         PolicyConfig   `json:"policy"`
 	Alerts         AlertConfig    `json:"alerts"`
 }
 
 // SentinelConfig configures thresholds for loop, deadlock, and hallucination detection.
 type SentinelConfig struct {
-	CircuitBreakerMode    BreakerMode `json:"circuit_breaker_mode"`
-	MaxLoopDepth          int         `json:"max_loop_depth"`
-	NoveltyEpsilon        float64     `json:"novelty_epsilon"`
-	CHPIThreshold         float64     `json:"chpi_threshold"`
-	CHPIDeltaThreshold    float64     `json:"chpi_delta_threshold"`
-	OrphanTTLSeconds      int         `json:"orphan_ttl_seconds"`
-	ArbitrationGraceTurns int         `json:"arbitration_grace_turns"`
-	MaxSessionTokens      int64       `json:"max_session_tokens"`
-	ArbitrationPrompt     string      `json:"arbitration_prompt"`
-	EmbeddingEndpoint     string      `json:"embedding_endpoint"`
-	EmbeddingModel        string      `json:"embedding_model"`
+	CircuitBreakerMode     BreakerMode `json:"circuit_breaker_mode"`
+	MaxLoopDepth           int         `json:"max_loop_depth"`
+	NoveltyEpsilon         float64     `json:"novelty_epsilon"`
+	CHPIThreshold          float64     `json:"chpi_threshold"`
+	CHPIDeltaThreshold     float64     `json:"chpi_delta_threshold"`
+	OrphanTTLSeconds       int         `json:"orphan_ttl_seconds"`
+	OrphanSweepIntervalSec int         `json:"orphan_sweep_interval_seconds"`
+	ArbitrationGraceTurns  int         `json:"arbitration_grace_turns"`
+	MaxSessionTokens       int64       `json:"max_session_tokens"`
+	ArbitrationPrompt      string      `json:"arbitration_prompt"`
+	EmbeddingEndpoint      string      `json:"embedding_endpoint"`
+	EmbeddingModel         string      `json:"embedding_model"`
+}
+
+// PolicyConfig enforces per-agent safety gates, edge authorization, and token budgets.
+type PolicyConfig struct {
+	CHPIGateAgents    []string         `json:"chpi_gate_agents"`
+	DenyEdges         []string         `json:"deny_edges"`
+	MaxTokensPerAgent map[string]int64 `json:"max_tokens_per_agent"`
 }
 
 // AlertConfig configures webhook dispatch and cooldown behavior.
@@ -61,15 +71,19 @@ func DefaultConfig() Config {
 		CockpitPort:    8585,
 		MaxEvents:      5000,
 		Sentinel: SentinelConfig{
-			CircuitBreakerMode:    ModeArbitrate,
-			MaxLoopDepth:          4,
-			NoveltyEpsilon:        0.15,
-			CHPIThreshold:         1.45,
-			CHPIDeltaThreshold:    0.60,
-			OrphanTTLSeconds:      30,
-			ArbitrationGraceTurns: 2,
-			MaxSessionTokens:      250000,
-			ArbitrationPrompt:     "Supervisor: You are in a repetitive loop. Summarize existing findings, resolve open contradictions, and produce the final output immediately.",
+			CircuitBreakerMode:     ModeArbitrate,
+			MaxLoopDepth:           4,
+			NoveltyEpsilon:         0.15,
+			CHPIThreshold:          1.45,
+			CHPIDeltaThreshold:     0.60,
+			OrphanTTLSeconds:       30,
+			OrphanSweepIntervalSec: 2,
+			ArbitrationGraceTurns:  2,
+			MaxSessionTokens:       250000,
+			ArbitrationPrompt:      "Supervisor: You are in a repetitive loop. Summarize existing findings, resolve open contradictions, and produce the final output immediately.",
+		},
+		Policy: PolicyConfig{
+			MaxTokensPerAgent: make(map[string]int64),
 		},
 		Alerts: AlertConfig{
 			WebhookURLs:     nil,
@@ -100,6 +114,11 @@ func (c Config) Validate() error {
 	if c.CockpitPort < 1 || c.CockpitPort > 65535 {
 		return fmt.Errorf("cockpit_port must be in 1..65535, got %d", c.CockpitPort)
 	}
+	for _, edge := range c.Policy.DenyEdges {
+		if !strings.Contains(edge, "->") {
+			return fmt.Errorf("invalid deny_edges entry %q: expected 'Source->Target' format", edge)
+		}
+	}
 	return nil
 }
 
@@ -119,6 +138,9 @@ func LoadFile(path string) (Config, error) {
 		if err := json.Unmarshal(data, &cfg); err != nil {
 			return cfg, fmt.Errorf("parse json config: %w", err)
 		}
+		if cfg.Policy.MaxTokensPerAgent == nil {
+			cfg.Policy.MaxTokensPerAgent = make(map[string]int64)
+		}
 		return cfg, cfg.Validate()
 	}
 
@@ -133,11 +155,10 @@ func LoadFile(path string) (Config, error) {
 func parseSimpleYAML(content string, cfg *Config) error {
 	scanner := bufio.NewScanner(strings.NewReader(content))
 	section := ""
-	inListKey := ""
+	subSection := ""
 
 	for scanner.Scan() {
 		raw := scanner.Text()
-		// Strip inline comments outside quotes.
 		line := stripYAMLComment(raw)
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
@@ -146,13 +167,21 @@ func parseSimpleYAML(content string, cfg *Config) error {
 
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
 		if indent == 0 {
-			inListKey = ""
+			subSection = ""
 		}
 
 		if strings.HasPrefix(trimmed, "- ") {
 			item := unquoteYAML(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
-			if section == "alerts" && inListKey == "webhook_urls" && item != "" {
+			if item == "" {
+				continue
+			}
+			switch {
+			case section == "alerts" && subSection == "webhook_urls":
 				cfg.Alerts.WebhookURLs = append(cfg.Alerts.WebhookURLs, item)
+			case section == "policy" && subSection == "chpi_gate_agents":
+				cfg.Policy.CHPIGateAgents = append(cfg.Policy.CHPIGateAgents, item)
+			case section == "policy" && subSection == "deny_edges":
+				cfg.Policy.DenyEdges = append(cfg.Policy.DenyEdges, item)
 			}
 			continue
 		}
@@ -168,14 +197,14 @@ func parseSimpleYAML(content string, cfg *Config) error {
 		if val == "" {
 			if indent == 0 {
 				section = key
-				inListKey = ""
+				subSection = ""
 			} else {
-				inListKey = key
+				subSection = key
 			}
 			continue
 		}
 
-		if val == "[]" {
+		if val == "[]" || val == "{}" {
 			continue
 		}
 
@@ -199,6 +228,8 @@ func parseSimpleYAML(content string, cfg *Config) error {
 				cfg.CockpitPort = parseInt(val, cfg.CockpitPort)
 			case "max_events":
 				cfg.MaxEvents = parseInt(val, cfg.MaxEvents)
+			case "record_path":
+				cfg.RecordPath = val
 			}
 		case "sentinel":
 			switch key {
@@ -214,6 +245,8 @@ func parseSimpleYAML(content string, cfg *Config) error {
 				cfg.Sentinel.CHPIDeltaThreshold = parseFloat(val, cfg.Sentinel.CHPIDeltaThreshold)
 			case "orphan_ttl_seconds":
 				cfg.Sentinel.OrphanTTLSeconds = parseInt(val, cfg.Sentinel.OrphanTTLSeconds)
+			case "orphan_sweep_interval_seconds":
+				cfg.Sentinel.OrphanSweepIntervalSec = parseInt(val, cfg.Sentinel.OrphanSweepIntervalSec)
 			case "arbitration_grace_turns":
 				cfg.Sentinel.ArbitrationGraceTurns = parseInt(val, cfg.Sentinel.ArbitrationGraceTurns)
 			case "max_session_tokens":
@@ -224,6 +257,13 @@ func parseSimpleYAML(content string, cfg *Config) error {
 				cfg.Sentinel.EmbeddingEndpoint = val
 			case "embedding_model":
 				cfg.Sentinel.EmbeddingModel = val
+			}
+		case "policy":
+			if subSection == "max_tokens_per_agent" {
+				if cfg.Policy.MaxTokensPerAgent == nil {
+					cfg.Policy.MaxTokensPerAgent = make(map[string]int64)
+				}
+				cfg.Policy.MaxTokensPerAgent[key] = int64(parseInt(val, 0))
 			}
 		case "alerts":
 			switch key {

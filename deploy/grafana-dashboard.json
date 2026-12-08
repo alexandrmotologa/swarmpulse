@@ -1,0 +1,57 @@
+{
+  "title": "SwarmPulse - Multi-Agent Sentinel",
+  "uid": "swarmpulse-sentinel",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Messages Evaluated",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "swarmpulse_messages_total", "legendFormat": "Messages" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Ping-Pong Loops Caught",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "swarmpulse_loops_detected_total", "legendFormat": "Loops" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Tarjan SCC Deadlocks",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "swarmpulse_deadlocks_detected_total", "legendFormat": "Deadlocks" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "USD Saved by Breaker",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "swarmpulse_cost_saved_usd_total", "legendFormat": "Saved USD" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Semantic Novelty vs CHPI",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "swarmpulse_novelty_delta_latest", "legendFormat": "Novelty Delta" },
+        { "expr": "swarmpulse_chpi_latest", "legendFormat": "CHPI" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Memory RSS (Bytes) & Eval Latency (us)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "swarmpulse_memory_rss_bytes", "legendFormat": "RSS Bytes" },
+        { "expr": "swarmpulse_eval_latency_microseconds_avg", "legendFormat": "Avg Eval Latency (us)" }
+      ]
+    }
+  ]
+}

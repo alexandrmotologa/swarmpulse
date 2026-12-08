@@ -1,8 +1,11 @@
 package sentinel
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -12,23 +15,25 @@ type pairTurn struct {
 	vec    []float32
 }
 
-// PingPongResult describes the novelty evaluation and whether a loop was detected.
+// PingPongResult describes the novelty evaluation and whether a loop or tool thrash was detected.
 type PingPongResult struct {
 	NoveltyDelta float64
 	AvgNovelty   float64
 	LoopDetected bool
+	ToolThrash   bool
 	LoopAgents   []string
 	Reason       string
 }
 
-// PingPongDetector tracks sliding semantic novelty windows per agent pair and per trace
-// to catch both 2-agent ping-pong (A <-> B) and N-agent circular chatter (A -> B -> C -> A).
+// PingPongDetector tracks sliding semantic novelty windows per agent pair, N-agent ring
+// windows per trace, and normalized tool-call argument hashes (for tool thrashing / self-loops).
 type PingPongDetector struct {
 	mu          sync.Mutex
 	windowSize  int
 	epsilon     float64
 	pairWindows map[string][]pairTurn // traceID|sortedPair -> turns
 	ringWindows map[string][]pairTurn // traceID -> recent turns for N-cycle detection
+	toolHistory map[string][]string   // traceID|agent -> recent tool signature hashes
 }
 
 // NewPingPongDetector creates a detector with sliding window W and novelty threshold epsilon.
@@ -37,27 +42,57 @@ func NewPingPongDetector(windowSize int, epsilon float64) *PingPongDetector {
 		windowSize = 4
 	}
 	if epsilon <= 0 {
-		epsilon = 0.12
+		epsilon = 0.15
 	}
 	return &PingPongDetector{
 		windowSize:  windowSize,
 		epsilon:     epsilon,
 		pairWindows: make(map[string][]pairTurn),
 		ringWindows: make(map[string][]pairTurn),
+		toolHistory: make(map[string][]string),
 	}
 }
 
-// Evaluate measures Information Novelty Delta_I(m_t) against recent turns and checks
-// for alternating ping-pong or multi-agent circular loops.
-func (d *PingPongDetector) Evaluate(traceID, source, target string, vec []float32) PingPongResult {
+// Evaluate measures Information Novelty Delta_I(m_t) against recent turns, checks for
+// alternating ping-pong or multi-agent circular loops, and checks repeated tool-call thrashing.
+func (d *PingPongDetector) Evaluate(traceID, source, target string, vec []float32, toolName, toolArgs string) PingPongResult {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	// 1. Check tool-call thrashing (identical tool_name + normalized args repeated W times by same agent)
+	if strings.TrimSpace(toolName) != "" {
+		tKey := traceID + "|" + source
+		sig := hashToolCall(toolName, toolArgs)
+		hist := append(d.toolHistory[tKey], sig)
+		if len(hist) > d.windowSize+2 {
+			hist = hist[len(hist)-(d.windowSize+2):]
+		}
+		d.toolHistory[tKey] = hist
+		if len(hist) >= d.windowSize {
+			win := hist[len(hist)-d.windowSize:]
+			allSame := true
+			for _, h := range win[1:] {
+				if h != win[0] {
+					allSame = false
+					break
+				}
+			}
+			if allSame {
+				return PingPongResult{
+					NoveltyDelta: 0.0,
+					AvgNovelty:   0.0,
+					LoopDetected: true,
+					ToolThrash:   true,
+					LoopAgents:   []string{source},
+					Reason:       fmt.Sprintf("tool-call thrashing loop on %s repeating %s with identical arguments (%d turns)", source, toolName, d.windowSize),
+				}
+			}
+		}
+	}
 
 	pKey := traceID + "|" + unorderedPairKey(source, target)
 	turns := d.pairWindows[pKey]
 
-	// Compute novelty delta against the immediately preceding message in this pair
-	// AND against the same sender's previous message (catching asymmetric A->B / B->A loops).
 	novelty := 1.0
 	if len(turns) > 0 {
 		prev := turns[len(turns)-1]
@@ -141,12 +176,25 @@ func (d *PingPongDetector) Clear(traceID, source, target string) {
 	if traceID == "" {
 		d.pairWindows = make(map[string][]pairTurn)
 		d.ringWindows = make(map[string][]pairTurn)
+		d.toolHistory = make(map[string][]string)
 		return
 	}
 	if source != "" && target != "" {
 		delete(d.pairWindows, traceID+"|"+unorderedPairKey(source, target))
 	}
+	if source != "" {
+		delete(d.toolHistory, traceID+"|"+source)
+	}
+	if target != "" {
+		delete(d.toolHistory, traceID+"|"+target)
+	}
 	delete(d.ringWindows, traceID)
+}
+
+func hashToolCall(toolName, args string) string {
+	normArgs := strings.Join(strings.Fields(strings.ToLower(args)), " ")
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(toolName)) + "|" + normArgs))
+	return hex.EncodeToString(sum[:8])
 }
 
 func unorderedPairKey(a, b string) string {
@@ -174,7 +222,6 @@ func windowNoveltyAndFlip(win []pairTurn) (float64, bool) {
 			hasReverse = true
 		}
 		if i > 0 {
-			// Compare against same-sender earlier turn if available, else previous turn.
 			bestSim := CosineSimilarity(win[i].vec, win[i-1].vec)
 			for j := i - 1; j >= 0; j-- {
 				if win[j].source == win[i].source {
@@ -202,8 +249,6 @@ func detectNCycleLoop(win []pairTurn, epsilon float64) ([]string, float64, bool)
 	if len(win) < 3 {
 		return nil, 1.0, false
 	}
-	// Verify every agent in the window appears as both sender and receiver (closed cycle)
-	// and semantic novelty across recurring sender turns is below epsilon.
 	sent := make(map[string]int)
 	recv := make(map[string]int)
 	var sum float64
