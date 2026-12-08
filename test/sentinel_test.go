@@ -224,8 +224,12 @@ func TestRingBufferMemoryCapUnderSustainedLoad(t *testing.T) {
 	}
 	m := engine.MetricsSnapshot()
 	rssMB := float64(m.MemoryRSSBytes) / (1024 * 1024)
-	t.Logf("3000 msgs evaluated, retained=%d edges, RSS=%.2f MB", len(snap.Edges), rssMB)
-	if rssMB >= 20.0 {
+	heapMB := float64(m.MemoryHeapAllocBytes) / (1024 * 1024)
+	t.Logf("3000 msgs evaluated, retained=%d edges, heap=%.2f MB, RSS=%.2f MB (race=%v)", len(snap.Edges), heapMB, rssMB, raceDetectorEnabled)
+	if heapMB >= 10.0 {
+		t.Fatalf("expected heap < 10 MB, got %.2f MB", heapMB)
+	}
+	if !raceDetectorEnabled && rssMB >= 20.0 {
 		t.Fatalf("expected RSS < 20 MB, got %.2f MB", rssMB)
 	}
 }
