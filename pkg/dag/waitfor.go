@@ -120,8 +120,9 @@ func (w *WaitForGraph) ClearAgent(agent string) {
 	}
 }
 
-// Adjacency returns a snapshot adjacency map (from -> []to) suitable for Tarjan's SCC solver.
-func (w *WaitForGraph) Adjacency() map[string][]string {
+// Adjacency returns a snapshot adjacency map (from -> []to) scoped to traceID
+// (or all traces when traceID is empty) suitable for Tarjan's SCC solver.
+func (w *WaitForGraph) Adjacency(traceID string) map[string][]string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 
@@ -132,7 +133,13 @@ func (w *WaitForGraph) Adjacency() map[string][]string {
 		}
 		list := make([]string, 0, len(peers))
 		for to := range peers {
+			if traceID != "" && w.trace[from+"|"+to] != traceID {
+				continue
+			}
 			list = append(list, to)
+		}
+		if len(list) == 0 {
+			continue
 		}
 		sort.Strings(list)
 		adj[from] = list

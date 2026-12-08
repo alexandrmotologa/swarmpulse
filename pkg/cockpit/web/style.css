@@ -201,6 +201,7 @@ pre,
   justify-content: center;
   gap: 6px;
   padding: 6px 12px;
+  text-decoration: none;
 }
 
 .btn-primary {
@@ -748,6 +749,38 @@ pre,
   }
   .select-input {
     width: 100%;
+  }
+  .data-table thead {
+    display: none;
+  }
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td {
+    display: block;
+    width: 100%;
+  }
+  .data-table tbody tr {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .data-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+    border-bottom: none;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .data-table td::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 11px;
+    text-align: left;
+    flex-shrink: 0;
   }
 }
 

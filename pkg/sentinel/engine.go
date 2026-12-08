@@ -336,7 +336,7 @@ func (e *Engine) Evaluate(ctx context.Context, msg ingest.AgentMessage) (ingest.
 		delete(e.reportedOrphans, msg.TaskID)
 		e.policyMu.Unlock()
 	}
-	cycles := DetectDeadlocks(e.waitFor.Adjacency())
+	cycles := DetectDeadlocks(e.waitFor.Adjacency(msg.TraceID))
 	deadlockDetected := len(cycles) > 0
 	var deadlockCycle []string
 	if deadlockDetected {

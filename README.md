@@ -1,8 +1,25 @@
-# swarmpulse
+<p align="center">
+  <img src="docs/images/logo.png?raw=true" alt="swarmpulse Logo" width="130" style="border-radius: 24px;" />
+</p>
+
+<h1 align="center">swarmpulse</h1>
+
+<p align="center">
+  <a href="https://github.com/alexandrmotologa/swarmpulse/actions/workflows/ci.yml"><img src="https://github.com/alexandrmotologa/swarmpulse/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27" />
+  <img src="https://img.shields.io/badge/RSS-%3C%2020%20MB-34d399" alt="Memory under 20 MB" />
+  <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
+</p>
 
 Real-time observability daemon, transparent reverse proxy, and circuit breaker for multi-agent AI swarms. Built in Go with a low memory footprint (under 20 MB RSS) and an embedded web cockpit on port 8585.
 
 `swarmpulse` monitors inter-agent communication across LangGraph, CrewAI, AutoGen, OpenAI Swarm, and OpenTelemetry traces. It detects infinite ping-pong loops when semantic novelty drops, catches asynchronous circular wait deadlocks with Tarjan's Strongly Connected Components algorithm, tracks cascading hallucination drift via CHPI, and injects supervisory arbitration prompts or trips a hard circuit breaker before runaway API bills accumulate.
+
+## Live Cockpit Demo
+
+<p align="center">
+  <img src="docs/images/swarmpulse_demo.gif?raw=true" alt="swarmpulse Live Cockpit Demo" width="880" />
+</p>
 
 ## Capabilities
 
@@ -14,6 +31,14 @@ Real-time observability daemon, transparent reverse proxy, and circuit breaker f
 - **Flight Recorder, FinOps, Prometheus, and Webhooks**: Supports append-only JSONL flight recording (`--record`), downloads via `/api/export/trace`, tracks USD cost and loop savings at `/metrics`, and dispatches cooldown-deduplicated webhooks.
 - **Embedded Web Cockpit (:8585)**: Serves an interactive force-directed swarm topology canvas, time-travel replay scrubber, Lamport vector clock waterfall with lexical token diff, novelty and CHPI charts, and live breaker controls over HTTP and WebSocket (`/ws`).
 - **Zero-Dependency SDKs and Deployment Stack**: Includes [Python](sdk/python/swarmpulse_client.py) and [TypeScript](sdk/ts/swarmpulse.ts) clients plus a distroless [Dockerfile](deploy/Dockerfile), [docker-compose.yml](deploy/docker-compose.yml), and [Grafana dashboard](deploy/grafana-dashboard.json).
+
+## Cockpit Views
+
+| Live Topology & Tarjan Deadlocks | Causal Waterfall & Token Diff |
+| :---: | :---: |
+| <img src="docs/images/swarmpulse_topology.png?raw=true" alt="Swarm Topology Mesh" width="440" /> | <img src="docs/images/swarmpulse_waterfall.png?raw=true" alt="Causal Waterfall and Lexical Token Diff" width="440" /> |
+| **Novelty & CHPI Drift Charts** | **Mobile Responsive View (390px)** |
+| <img src="docs/images/swarmpulse_charts.png?raw=true" alt="Novelty and CHPI Charts" width="440" /> | <img src="docs/images/swarmpulse_mobile.png?raw=true" alt="Mobile Responsive Cockpit" width="220" /> |
 
 ## Quick Start
 
@@ -31,7 +56,7 @@ go build -ldflags="-s -w" -o swarmpulse ./cmd/swarmpulse
 ./swarmpulse cockpit --port 8585 --trace ./examples/traces/pingpong_coder_reviewer.json
 ```
 
-Open `http://localhost:8585` to inspect the live topology, causal waterfall, CHPI charts, and trigger additional scenarios (`Sim Loop`, `Sim Deadlock`, `Sim CHPI`).
+Open `http://localhost:8585` to inspect the live topology, causal waterfall, CHPI charts, and trigger streaming scenarios (`Sim Loop`, `Sim Deadlock`, `Sim CHPI`).
 
 ### Run live monitoring and transparent proxy
 

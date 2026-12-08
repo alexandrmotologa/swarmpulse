@@ -275,6 +275,32 @@
     return all.slice(0, Math.max(0, state.replayStep));
   }
 
+  function activeNodesView(edges) {
+    if (state.replayStep === null) {
+      return state.snapshot.nodes || [];
+    }
+    const map = new Map();
+    edges.forEach((e) => {
+      if (!map.has(e.source)) {
+        map.set(e.source, { id: e.source, status: "ACTIVE", messages_sent: 0, messages_received: 0, avg_novelty: 1, max_chpi: 0, tokens_used: 0, estimated_cost_usd: 0 });
+      }
+      if (!map.has(e.target)) {
+        map.set(e.target, { id: e.target, status: "ACTIVE", messages_sent: 0, messages_received: 0, avg_novelty: 1, max_chpi: 0, tokens_used: 0, estimated_cost_usd: 0 });
+      }
+      const s = map.get(e.source);
+      const t = map.get(e.target);
+      s.messages_sent++;
+      t.messages_received++;
+      s.tokens_used += e.tokens || 0;
+      s.estimated_cost_usd += e.cost_usd || 0;
+      if (e.chpi > s.max_chpi) s.max_chpi = e.chpi;
+      if (e.action === "kill") s.status = "HALTED";
+      else if (e.state === "WAITING_FOR_PEER") s.status = "WAITING";
+      else if (e.action === "arbitrate") s.status = "LOOPING";
+    });
+    return Array.from(map.values());
+  }
+
   function renderScrubber() {
     const total = (state.snapshot.edges || []).length;
     els.timeScrubber.max = String(total);
@@ -419,15 +445,15 @@
       const actCls = e.action === "kill" ? "badge-kill" : e.action === "arbitrate" ? "badge-arbitrate" : e.action === "monitor_alert" ? "badge-monitor" : "badge-allow";
       return `
         <tr data-seq="${e.seq}">
-          <td class="tabular">#${e.seq}</td>
-          <td><strong>${escapeHtml(e.source)}</strong> &rarr; <strong>${escapeHtml(e.target)}</strong></td>
-          <td class="tabular">${e.depth}</td>
-          <td class="tabular">[${escapeHtml(vcStr)}]</td>
-          <td class="tabular">${e.novelty_delta.toFixed(3)}</td>
-          <td class="tabular">${e.chpi.toFixed(2)}</td>
-          <td class="tabular">${escapeHtml(e.state || "IN_PROGRESS")}</td>
-          <td><span class="badge ${actCls}">${escapeHtml(e.action)}</span></td>
-          <td>${escapeHtml(e.content_preview)}</td>
+          <td data-label="Seq" class="tabular">#${e.seq}</td>
+          <td data-label="Route"><strong>${escapeHtml(e.source)}</strong> &rarr; <strong>${escapeHtml(e.target)}</strong></td>
+          <td data-label="Depth" class="tabular">${e.depth}</td>
+          <td data-label="Clock" class="tabular">[${escapeHtml(vcStr)}]</td>
+          <td data-label="Novelty" class="tabular">${e.novelty_delta.toFixed(3)}</td>
+          <td data-label="CHPI" class="tabular">${e.chpi.toFixed(2)}</td>
+          <td data-label="State" class="tabular">${escapeHtml(e.state || "IN_PROGRESS")}</td>
+          <td data-label="Action"><span class="badge ${actCls}">${escapeHtml(e.action)}</span></td>
+          <td data-label="Message">${escapeHtml(e.content_preview)}</td>
         </tr>`;
     }).join("");
 
@@ -495,8 +521,8 @@
   }
 
   // Force-directed topology physics & Canvas rendering
-  function syncSimNodes(width, height) {
-    const nodes = state.snapshot.nodes || [];
+  function syncSimNodes(width, height, nodesList) {
+    const nodes = nodesList || activeNodesView(activeEdgesView());
     const activeIds = new Set(nodes.map((n) => n.id));
     Object.keys(state.simNodes).forEach((id) => {
       if (!activeIds.has(id)) delete state.simNodes[id];
@@ -519,10 +545,10 @@
   }
 
   function stepTopology(width, height) {
-    const nodes = state.snapshot.nodes || [];
-    const edges = state.snapshot.edges || [];
+    const edges = activeEdgesView();
+    const nodes = activeNodesView(edges);
     if (nodes.length === 0) return;
-    syncSimNodes(width, height);
+    syncSimNodes(width, height, nodes);
 
     const cx = width / 2;
     const cy = height / 2;
@@ -613,8 +639,8 @@
 
     stepTopology(rect.width, rect.height);
 
-    const nodes = state.snapshot.nodes || [];
     const edges = activeEdgesView();
+    const nodes = activeNodesView(edges);
     const waitEdges = state.replayStep === null ? (state.snapshot.wait_edges || []) : [];
 
     // Draw aggregated communication edges
