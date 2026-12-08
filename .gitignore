@@ -1,6 +1,6 @@
 # Binaries & build outputs
-swarmpulse
-swarmpulse.exe
+/swarmpulse
+/swarmpulse.exe
 *.exe
 *.test
 *.out
