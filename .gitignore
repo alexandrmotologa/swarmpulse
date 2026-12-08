@@ -1,0 +1,23 @@
+# Binaries & build outputs
+swarmpulse
+swarmpulse.exe
+*.exe
+*.test
+*.out
+dist/
+bin/
+
+# Generated audit reports (keep .gitkeep)
+reports/*
+!reports/.gitkeep
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Local configs
+swarmpulse.yaml
+swarmpulse.local.yaml

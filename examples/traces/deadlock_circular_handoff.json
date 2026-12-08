@@ -1,0 +1,60 @@
+{
+  "messages": [
+    {
+      "id": "dl-1",
+      "trace_id": "trace-crewai-migration",
+      "task_id": "task-mig-1",
+      "source_agent": "Orchestrator",
+      "target_agent": "Analyzer",
+      "root_query": "Validate zero-downtime Postgres migration plan and IAM policy approvals",
+      "content": "Start Postgres migration dependency analysis and coordinate schema and IAM sign-off.",
+      "state": "IN_PROGRESS",
+      "framework": "crewai",
+      "model": "gpt-4o",
+      "input_tokens": 380,
+      "output_tokens": 190
+    },
+    {
+      "id": "dl-2",
+      "trace_id": "trace-crewai-migration",
+      "task_id": "task-mig-2",
+      "source_agent": "Analyzer",
+      "target_agent": "SchemaValidator",
+      "content": "Analyzer blocked awaiting SchemaValidator foreign-key lock check before finalizing migration order.",
+      "state": "WAITING_FOR_PEER",
+      "waiting_for": "SchemaValidator",
+      "framework": "crewai",
+      "model": "gpt-4o",
+      "input_tokens": 520,
+      "output_tokens": 210
+    },
+    {
+      "id": "dl-3",
+      "trace_id": "trace-crewai-migration",
+      "task_id": "task-mig-3",
+      "source_agent": "SchemaValidator",
+      "target_agent": "AuthAuditor",
+      "content": "SchemaValidator blocked awaiting AuthAuditor role-grant verification on shadow tables.",
+      "state": "WAITING_FOR_PEER",
+      "waiting_for": "AuthAuditor",
+      "framework": "crewai",
+      "model": "claude-3-7-sonnet",
+      "input_tokens": 610,
+      "output_tokens": 240
+    },
+    {
+      "id": "dl-4",
+      "trace_id": "trace-crewai-migration",
+      "task_id": "task-mig-4",
+      "source_agent": "AuthAuditor",
+      "target_agent": "Analyzer",
+      "content": "AuthAuditor blocked awaiting Analyzer table-ownership inventory before approving role grants.",
+      "state": "WAITING_FOR_PEER",
+      "waiting_for": "Analyzer",
+      "framework": "crewai",
+      "model": "gpt-4o",
+      "input_tokens": 640,
+      "output_tokens": 230
+    }
+  ]
+}

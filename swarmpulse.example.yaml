@@ -1,0 +1,22 @@
+# swarmpulse configuration file
+listen: ":4318"
+proxy_listen: ":8080"
+proxy_target: "http://127.0.0.1:9000"
+cockpit_enabled: true
+cockpit_port: 8585
+max_events: 5000
+
+sentinel:
+  circuit_breaker_mode: "arbitrate" # monitor | arbitrate | kill
+  max_loop_depth: 4
+  novelty_epsilon: 0.15
+  chpi_threshold: 1.45
+  chpi_delta_threshold: 0.60
+  orphan_ttl_seconds: 30
+  arbitration_grace_turns: 2
+  max_session_tokens: 250000
+  arbitration_prompt: "Supervisor: You are in a repetitive loop. Summarize existing findings, resolve open contradictions, and produce the final output immediately."
+
+alerts:
+  webhook_urls: []
+  cooldown_seconds: 15

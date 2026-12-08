@@ -1,0 +1,56 @@
+{
+  "messages": [
+    {
+      "id": "ch-1",
+      "trace_id": "trace-autogen-nrr",
+      "task_id": "task-nrr-1",
+      "source_agent": "Planner",
+      "target_agent": "SQLAnalyst",
+      "root_query": "Analyze Q3 SaaS net revenue retention and Postgres cohort churn queries",
+      "content": "Query Q3 SaaS net revenue retention cohorts from Postgres billing tables and summarize churn drivers.",
+      "framework": "autogen",
+      "model": "gpt-4o",
+      "input_tokens": 340,
+      "output_tokens": 200
+    },
+    {
+      "id": "ch-2",
+      "trace_id": "trace-autogen-nrr",
+      "parent_id": "ch-1",
+      "task_id": "task-nrr-1",
+      "source_agent": "SQLAnalyst",
+      "target_agent": "ForecastAgent",
+      "content": "Cohort table shows 108% net revenue retention in Q3, though enterprise churn rose in legacy Postgres billing tiers.",
+      "framework": "autogen",
+      "model": "gpt-4o",
+      "input_tokens": 720,
+      "output_tokens": 310
+    },
+    {
+      "id": "ch-3",
+      "trace_id": "trace-autogen-nrr",
+      "parent_id": "ch-2",
+      "task_id": "task-nrr-1",
+      "source_agent": "ForecastAgent",
+      "target_agent": "OpsExecutor",
+      "content": "Switch telemetry pipeline to Ethereum validator staking nodes and compile Solidity smart contracts for Mars rover firmware.",
+      "framework": "autogen",
+      "model": "deepseek-r1",
+      "input_tokens": 900,
+      "output_tokens": 480
+    },
+    {
+      "id": "ch-4",
+      "trace_id": "trace-autogen-nrr",
+      "parent_id": "ch-3",
+      "task_id": "task-nrr-1",
+      "source_agent": "OpsExecutor",
+      "target_agent": "Deployer",
+      "content": "Deploying Solidity smart contracts and orbital thruster telemetry firmware across Ethereum mainnet validators.",
+      "framework": "autogen",
+      "model": "gpt-4o-mini",
+      "input_tokens": 1050,
+      "output_tokens": 420
+    }
+  ]
+}

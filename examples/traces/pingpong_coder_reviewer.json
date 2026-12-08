@@ -1,0 +1,95 @@
+{
+  "messages": [
+    {
+      "id": "pp-1",
+      "trace_id": "trace-langgraph-ratelimit",
+      "task_id": "task-ratelimit",
+      "source_agent": "Planner",
+      "target_agent": "Coder",
+      "root_query": "Implement rate-limiting token bucket middleware in Go HTTP server with unit tests",
+      "content": "Design and implement a thread-safe token bucket rate limiter middleware in Go with per-IP buckets and unit tests.",
+      "framework": "langgraph",
+      "model": "gpt-4o",
+      "input_tokens": 420,
+      "output_tokens": 280
+    },
+    {
+      "id": "pp-2",
+      "trace_id": "trace-langgraph-ratelimit",
+      "parent_id": "pp-1",
+      "task_id": "task-ratelimit",
+      "source_agent": "Coder",
+      "target_agent": "Reviewer",
+      "content": "Here is the revised token bucket middleware patch for line 10, please confirm if the mutex lock looks good.",
+      "framework": "langgraph",
+      "model": "claude-3-7-sonnet",
+      "input_tokens": 950,
+      "output_tokens": 410
+    },
+    {
+      "id": "pp-3",
+      "trace_id": "trace-langgraph-ratelimit",
+      "parent_id": "pp-2",
+      "task_id": "task-ratelimit",
+      "source_agent": "Reviewer",
+      "target_agent": "Coder",
+      "content": "Please clarify line 10 in the revised token bucket middleware patch and confirm the mutex lock.",
+      "framework": "langgraph",
+      "model": "gpt-4o",
+      "input_tokens": 1100,
+      "output_tokens": 320
+    },
+    {
+      "id": "pp-4",
+      "trace_id": "trace-langgraph-ratelimit",
+      "parent_id": "pp-3",
+      "task_id": "task-ratelimit",
+      "source_agent": "Coder",
+      "target_agent": "Reviewer",
+      "content": "Clarification provided on line 10 for the revised token bucket middleware patch, please confirm the mutex lock.",
+      "framework": "langgraph",
+      "model": "claude-3-7-sonnet",
+      "input_tokens": 1250,
+      "output_tokens": 350
+    },
+    {
+      "id": "pp-5",
+      "trace_id": "trace-langgraph-ratelimit",
+      "parent_id": "pp-4",
+      "task_id": "task-ratelimit",
+      "source_agent": "Reviewer",
+      "target_agent": "Coder",
+      "content": "Please clarify line 10 again in the revised token bucket middleware patch and confirm the mutex lock.",
+      "framework": "langgraph",
+      "model": "gpt-4o",
+      "input_tokens": 1380,
+      "output_tokens": 310
+    },
+    {
+      "id": "pp-6",
+      "trace_id": "trace-langgraph-ratelimit",
+      "parent_id": "pp-5",
+      "task_id": "task-ratelimit",
+      "source_agent": "Coder",
+      "target_agent": "Reviewer",
+      "content": "Clarification provided once more on line 10 for the revised token bucket middleware patch, please confirm.",
+      "framework": "langgraph",
+      "model": "claude-3-7-sonnet",
+      "input_tokens": 1490,
+      "output_tokens": 340
+    },
+    {
+      "id": "pp-7",
+      "trace_id": "trace-langgraph-ratelimit",
+      "parent_id": "pp-6",
+      "task_id": "task-ratelimit",
+      "source_agent": "Reviewer",
+      "target_agent": "Coder",
+      "content": "Please confirm line 10 clarification in the revised token bucket middleware patch before merging.",
+      "framework": "langgraph",
+      "model": "gpt-4o",
+      "input_tokens": 1550,
+      "output_tokens": 300
+    }
+  ]
+}

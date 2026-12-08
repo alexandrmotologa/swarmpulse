@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>swarmpulse Cockpit — Multi-Agent Swarm Sentinel</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="5" r="2.2"></circle>
+          <circle cx="5" cy="17" r="2.2"></circle>
+          <circle cx="19" cy="17" r="2.2"></circle>
+          <path d="M10.6 6.8L6.4 15.2M13.4 6.8l4.2 8.4M7.2 17h9.6"></path>
+        </svg>
+        <div class="brand-text">
+          <h1 class="app-title">swarmpulse</h1>
+          <span class="app-subtitle">Multi-Agent Swarm Sentinel</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <span id="ws-badge" class="status-badge status-live" title="WebSocket stream status">
+          <span class="dot"></span>
+          <span id="ws-status-text">WS Live</span>
+        </span>
+        <span id="ram-pill" class="meta-pill tabular" title="Resident memory usage against 20 MB budget">RAM: 0.0 MB</span>
+
+        <div class="mode-group" role="group" aria-label="Circuit Breaker Mode">
+          <button type="button" class="mode-btn" data-mode="monitor">Monitor</button>
+          <button type="button" class="mode-btn active" data-mode="arbitrate">Arbitrate</button>
+          <button type="button" class="mode-btn" data-mode="kill">Kill</button>
+        </div>
+
+        <div class="action-group">
+          <button type="button" id="btn-sim-pingpong" class="btn btn-secondary">Sim Loop</button>
+          <button type="button" id="btn-sim-deadlock" class="btn btn-secondary">Sim Deadlock</button>
+          <button type="button" id="btn-sim-chpi" class="btn btn-secondary">Sim CHPI</button>
+          <button type="button" id="btn-reset-all" class="btn btn-danger">Reset</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="kpi-strip" aria-label="Swarm Telemetry Summary">
+      <div class="kpi-card">
+        <span class="kpi-label">Messages Evaluated</span>
+        <strong id="kpi-messages" class="kpi-value tabular">0</strong>
+        <span id="kpi-msg-sub" class="kpi-sub tabular">0 allowed | 0 blocked</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Ping-Pong Loops</span>
+        <strong id="kpi-loops" class="kpi-value tabular accent-amber">0</strong>
+        <span id="kpi-novelty-sub" class="kpi-sub tabular">Latest novelty: 1.000</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Tarjan Deadlocks</span>
+        <strong id="kpi-deadlocks" class="kpi-value tabular accent-crimson">0</strong>
+        <span id="kpi-wait-sub" class="kpi-sub tabular">0 active wait edges</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">CHPI Drift Flags</span>
+        <strong id="kpi-chpi" class="kpi-value tabular accent-violet">0</strong>
+        <span id="kpi-chpi-sub" class="kpi-sub tabular">Latest CHPI: 0.00</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">FinOps Saved</span>
+        <strong id="kpi-saved" class="kpi-value tabular accent-emerald">$0.0000</strong>
+        <span id="kpi-finops-sub" class="kpi-sub tabular">0 tok/s | 0 us eval</span>
+      </div>
+    </section>
+
+    <nav class="tab-bar" role="tablist" aria-label="Cockpit Views">
+      <button type="button" role="tab" aria-selected="true" data-tab="topology" class="tab-btn active">Topology Mesh</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="waterfall" class="tab-btn">Causal Waterfall</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="charts" class="tab-btn">Novelty &amp; CHPI</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="console" class="tab-btn">Ingest &amp; Breaker</button>
+
+      <div class="trace-filter">
+        <label for="trace-select" class="sr-only">Filter by Trace ID</label>
+        <select id="trace-select" class="select-input">
+          <option value="">All Traces</option>
+        </select>
+      </div>
+    </nav>
+
+    <main class="main-content">
+      <!-- TAB 1: Topology Mesh -->
+      <section id="tab-topology" class="tab-panel active" aria-label="Live Swarm Topology">
+        <div class="topology-grid">
+          <div class="panel canvas-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Live Swarm Causal DAG</h2>
+                <p id="root-query-line" class="panel-subtitle">Root query: awaiting swarm traffic...</p>
+              </div>
+              <div class="legend">
+                <span class="legend-item"><span class="swatch sw-active"></span>Active</span>
+                <span class="legend-item"><span class="swatch sw-waiting"></span>Waiting</span>
+                <span class="legend-item"><span class="swatch sw-loop"></span>Loop</span>
+                <span class="legend-item"><span class="swatch sw-deadlock"></span>Deadlock</span>
+                <span class="legend-item"><span class="swatch sw-chpi"></span>CHPI Drift</span>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="topology-canvas" aria-label="Force-directed agent topology diagram"></canvas>
+              <div id="canvas-empty" class="empty-overlay">
+                <p>No agent traffic recorded yet.</p>
+                <p class="muted">Click <strong>Sim Loop</strong>, <strong>Sim Deadlock</strong>, or <strong>Sim CHPI</strong> above, or stream OTLP spans to <code>POST /v1/traces</code>.</p>
+              </div>
+            </div>
+          </div>
+
+          <aside class="side-stack">
+            <div class="panel inspector-panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Node &amp; Edge Inspector</h2>
+                <span id="inspector-badge" class="meta-pill">Select node</span>
+              </div>
+              <div id="inspector-body" class="inspector-body">
+                <p class="muted">Click any agent node on the topology canvas to inspect Lamport counters, novelty score, CHPI drift, and breaker controls.</p>
+              </div>
+            </div>
+
+            <div class="panel incidents-panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Sentinel Incidents</h2>
+                <span id="incident-count" class="meta-pill tabular">0</span>
+              </div>
+              <div id="incidents-list" class="incidents-list">
+                <p class="muted">No anomalies detected.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 2: Causal Waterfall -->
+      <section id="tab-waterfall" class="tab-panel" aria-label="Causal Sequence Waterfall">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Causal Sequence Waterfall &amp; Lamport Clocks</h2>
+              <p class="panel-subtitle">Messages ordered by causal sequence with real-time novelty delta and CHPI drift.</p>
+            </div>
+            <span id="waterfall-count" class="meta-pill tabular">0 events</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Seq</th>
+                  <th>Source &rarr; Target</th>
+                  <th>Depth</th>
+                  <th>Lamport Vector Clock</th>
+                  <th>Novelty (&Delta;I)</th>
+                  <th>CHPI</th>
+                  <th>State</th>
+                  <th>Action</th>
+                  <th>Message Preview</th>
+                </tr>
+              </thead>
+              <tbody id="waterfall-tbody">
+                <tr><td colspan="9" class="muted center-cell">No events yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="message-detail" class="message-detail hidden"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Novelty & CHPI Charts -->
+      <section id="tab-charts" class="tab-panel" aria-label="Semantic Novelty and CHPI Charts">
+        <div class="charts-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Information Novelty (&Delta;I) Trajectory</h2>
+                <p class="panel-subtitle">Drops below &epsilon; = 0.15 across alternating turns indicate ping-pong chatter.</p>
+              </div>
+              <span class="meta-pill tabular">&epsilon; = 0.15</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="novelty-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Cascading Hallucination Index (CHPI)</h2>
+                <p class="panel-subtitle">Sharp upward spikes (&Delta;CHPI &gt; 0.60 or CHPI &gt; 1.45) identify corrupting nodes.</p>
+              </div>
+              <span class="meta-pill tabular">Threshold = 1.45</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chpi-chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Ingest & Breaker Console -->
+      <section id="tab-console" class="tab-panel" aria-label="Live Ingestion and Breaker Controls">
+        <div class="console-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Framework Payload Ingestor</h2>
+                <p class="panel-subtitle">Dispatch real JSON or OTLP events directly into the Go sentinel pipeline.</p>
+              </div>
+              <div class="preset-row">
+                <button type="button" class="btn btn-secondary preset-btn" data-preset="langgraph">LangGraph</button>
+                <button type="button" class="btn btn-secondary preset-btn" data-preset="crewai">CrewAI</button>
+                <button type="button" class="btn btn-secondary preset-btn" data-preset="autogen">AutoGen</button>
+                <button type="button" class="btn btn-secondary preset-btn" data-preset="otel">OTLP Span</button>
+              </div>
+            </div>
+            <div class="console-body">
+              <label for="ingest-payload" class="field-label">JSON Payload</label>
+              <textarea id="ingest-payload" class="code-input" rows="12" spellcheck="false"></textarea>
+              <div class="console-actions">
+                <button type="button" id="btn-send-ingest" class="btn btn-primary">Send to Sentinel</button>
+                <button type="button" id="btn-sim-healthy" class="btn btn-secondary">Run Healthy Swarm</button>
+              </div>
+              <pre id="ingest-response" class="code-output" aria-live="polite">Awaiting evaluation...</pre>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Manual Circuit Breaker Controls</h2>
+                <p class="panel-subtitle">Force-break runaway agent pairs or reset tripped edges.</p>
+              </div>
+            </div>
+            <div class="console-body">
+              <div class="form-row">
+                <label for="trip-trace" class="field-label">Trace ID</label>
+                <input id="trip-trace" type="text" class="text-input" placeholder="e.g. default-swarm">
+              </div>
+              <div class="form-row two-col">
+                <div>
+                  <label for="trip-source" class="field-label">Source Agent</label>
+                  <input id="trip-source" type="text" class="text-input" placeholder="e.g. Coder">
+                </div>
+                <div>
+                  <label for="trip-target" class="field-label">Target Agent</label>
+                  <input id="trip-target" type="text" class="text-input" placeholder="e.g. Reviewer">
+                </div>
+              </div>
+              <div class="form-row">
+                <label for="trip-reason" class="field-label">Reason</label>
+                <input id="trip-reason" type="text" class="text-input" placeholder="Manual SRE loop termination">
+              </div>
+              <div class="console-actions">
+                <button type="button" id="btn-force-trip" class="btn btn-danger">Force Trip Breaker</button>
+                <button type="button" id="btn-reset-edge" class="btn btn-secondary">Reset Pair</button>
+              </div>
+              <h3 class="subhead">Active Broken Edges &amp; Traces</h3>
+              <div id="active-breaks-list" class="breaks-list">
+                <p class="muted">No active breaks.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
