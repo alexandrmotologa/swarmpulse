@@ -12,11 +12,11 @@
 </p>
 
 <p align="center">
-  <a href="https://swarmpulse.vercel.app"><img src="https://img.shields.io/badge/Open%20Live%20Swarm%20Simulator%20%26%20Flight%20Recorder%20(Vercel)-Launch%20Sandbox-10B981?style=for-the-badge&logo=vercel&logoColor=white" alt="Open Live Swarm Simulator and Flight Recorder (Vercel)" /></a>
+  <a href="https://swarmpulse-gules.vercel.app"><img src="https://img.shields.io/badge/Open%20Live%20Swarm%20Simulator%20%26%20Flight%20Recorder%20(Vercel)-Launch%20Sandbox-10B981?style=for-the-badge&logo=vercel&logoColor=white" alt="Open Live Swarm Simulator and Flight Recorder (Vercel)" /></a>
 </p>
 
 <p align="center">
-  Step through Lamport vector clocks with the time-travel scrubber, replay pre-recorded LangGraph, CrewAI, and AutoGen failures, inject live loops or Tarjan SCC deadlocks in Go WebAssembly, and switch circuit-breaker modes at <a href="https://swarmpulse.vercel.app">https://swarmpulse.vercel.app</a>.
+  Step through Lamport vector clocks with the time-travel scrubber, replay pre-recorded LangGraph, CrewAI, and AutoGen failures, inject live loops or Tarjan SCC deadlocks in Go WebAssembly, and switch circuit-breaker modes at <a href="https://swarmpulse-gules.vercel.app">https://swarmpulse-gules.vercel.app</a>.
 </p>
 
 Real-time observability daemon, transparent reverse proxy, and circuit breaker for multi-agent AI swarms. Built in Go with a low memory footprint (under 20 MB RSS) and an embedded web cockpit on port 8585.
