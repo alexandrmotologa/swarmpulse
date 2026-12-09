@@ -1,0 +1,32 @@
+{
+  "generated_at": "2026-12-09T21:14:24.8141691Z",
+  "scenarios": [
+    {
+      "id": "langgraph-ping-pong",
+      "file": "langgraph-ping-pong.json",
+      "title": "LangGraph Ping-Pong Loop \u0026 Breaker",
+      "framework": "LangGraph",
+      "description": "Planner \u0026 Coder/Reviewer agents looping 9 turns with falling semantic novelty (\u003c 0.12), triggering inline supervisory arbitration first and tripping HTTP 429 breaker on repeat.",
+      "messages": 9,
+      "incidents": 4
+    },
+    {
+      "id": "crewai-tarjan-deadlock",
+      "file": "crewai-tarjan-deadlock.json",
+      "title": "CrewAI Circular Wait Deadlock (Tarjan SCC)",
+      "framework": "CrewAI",
+      "description": "3-agent circular WAITING_FOR_PEER cycle (Researcher -\u003e Reviewer -\u003e FactChecker -\u003e Researcher) resolved in \u003c1ms by Tarjan's SCC solver.",
+      "messages": 4,
+      "incidents": 1
+    },
+    {
+      "id": "autogen-chpi-drift",
+      "file": "autogen-chpi-drift.json",
+      "title": "AutoGen Cascading CHPI Drift \u0026 Safety Gate",
+      "framework": "AutoGen",
+      "description": "Depth-4 delegation chain drifting off-topic until chpi_gate_agents blocks unsafe downstream Deployer execution.",
+      "messages": 4,
+      "incidents": 2
+    }
+  ]
+}

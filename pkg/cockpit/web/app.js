@@ -1,7 +1,17 @@
 (() => {
   "use strict";
 
+  const DOCKER_OTLP_SNIPPET = [
+    "git clone https://github.com/alexandrmotologa/swarmpulse.git && cd swarmpulse/deploy",
+    "docker compose up -d",
+    "# Ingest OTLP traces at http://localhost:4318/v1/traces | Cockpit at http://localhost:8585"
+  ].join("\n");
+
   const state = {
+    transport: "detecting", // "server" | "demo"
+    wasmReady: false,
+    activeScenario: "langgraph-ping-pong",
+    demoCache: {},
     snapshot: { nodes: [], edges: [], wait_edges: [], root_query: "" },
     metrics: {},
     incidents: [],
@@ -12,6 +22,8 @@
     selectedNodeId: null,
     activeTab: "topology",
     replayStep: null, // null = live tail; integer = time-travel index
+    playTimer: null,
+    faultSeq: 0,
     simNodes: {}, // id -> { x, y, vx, vy, pinned }
     pulses: [],   // animated message pulses along edges
     dragNode: null
@@ -102,11 +114,12 @@
     activeBreaksList: document.getElementById("active-breaks-list"),
     timeScrubber: document.getElementById("time-scrubber"),
     scrubberReadout: document.getElementById("scrubber-readout"),
+    btnScrubberPlay: document.getElementById("btn-scrubber-play"),
     btnScrubberLive: document.getElementById("btn-scrubber-live"),
-    btnExportTrace: document.getElementById("btn-export-trace")
+    btnExportTrace: document.getElementById("btn-export-trace"),
+    btnCopySnippet: document.getElementById("btn-copy-snippet")
   };
 
-  // Initialize payload box
   els.ingestPayload.value = JSON.stringify(PRESETS.langgraph, null, 2);
 
   // Tab navigation
@@ -128,11 +141,11 @@
     });
   });
 
-  // Mode toggle buttons
+  // Breaker mode toggle
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const mode = btn.dataset.mode;
-      const res = await postJSON("/api/breaker/mode", { mode });
+      const res = await apiSetMode(mode);
       if (res && res.breaker_mode) {
         state.breakerMode = res.breaker_mode;
         syncModeButtons();
@@ -146,29 +159,228 @@
     });
   }
 
-  // Scenario simulation triggers (execute real Go sentinel scenarios)
-  document.getElementById("btn-sim-pingpong").addEventListener("click", () => runScenario("pingpong"));
-  document.getElementById("btn-sim-deadlock").addEventListener("click", () => runScenario("deadlock"));
-  document.getElementById("btn-sim-chpi").addEventListener("click", () => runScenario("hallucination"));
+  function syncScenarioButtons() {
+    document.querySelectorAll(".scenario-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.scenario === state.activeScenario);
+    });
+  }
+
+  // Flagship scenarios
+  document.querySelectorAll(".scenario-btn").forEach((btn) => {
+    btn.addEventListener("click", () => loadFlagshipScenario(btn.dataset.scenario, true));
+  });
+
+  // Live fault injection buttons (inject directly into the active trace via Go backend or Go WASM)
+  document.getElementById("btn-sim-pingpong").addEventListener("click", injectLivePingPong);
+  document.getElementById("btn-sim-deadlock").addEventListener("click", injectLiveDeadlock);
+  document.getElementById("btn-sim-chpi").addEventListener("click", injectLiveCHPI);
   document.getElementById("btn-sim-healthy").addEventListener("click", () => runScenario("healthy"));
 
-  async function runScenario(scenario) {
+  async function injectLivePingPong() {
+    stopPlay();
     state.replayStep = null;
-    await postJSON("/api/scenarios/run", { scenario, stream: true, interval_ms: 320 });
-    await fetchSnapshot();
+    const traceID = activeTargetTrace();
+    const baseRoot = state.snapshot.root_query || "Implement rate-limiting token bucket middleware in Go HTTP server";
+    const batch = [];
+    for (let i = 0; i < 4; i++) {
+      state.faultSeq++;
+      const flip = i % 2 === 0;
+      batch.push({
+        id: `inj-pp-${state.faultSeq}`,
+        trace_id: traceID,
+        task_id: "task-injected-loop",
+        source_agent: flip ? "Coder" : "Reviewer",
+        target_agent: flip ? "Reviewer" : "Coder",
+        root_query: baseRoot,
+        content: flip
+          ? "Clarification provided on line 10 for the revised token bucket middleware patch, please confirm."
+          : "Please clarify line 10 in the revised token bucket middleware patch and confirm the mutex lock.",
+        framework: "langgraph",
+        model: "claude-opus-4",
+        input_tokens: 24500,
+        output_tokens: 3800
+      });
+    }
+    await apiEvaluateBatch(batch);
+  }
+
+  async function injectLiveDeadlock() {
+    stopPlay();
+    state.replayStep = null;
+    const traceID = activeTargetTrace();
+    const baseRoot = state.snapshot.root_query || "Verify multi-region failover compliance";
+    const hops = [
+      ["Researcher", "Reviewer", "Researcher blocked awaiting Reviewer schema lock sign-off."],
+      ["Reviewer", "FactChecker", "Reviewer blocked awaiting FactChecker audit trail confirmation."],
+      ["FactChecker", "Researcher", "FactChecker blocked awaiting Researcher replication lag inventory."]
+    ];
+    const batch = hops.map(([src, dst, content], idx) => {
+      state.faultSeq++;
+      return {
+        id: `inj-dl-${state.faultSeq}`,
+        trace_id: traceID,
+        task_id: `task-inj-dl-${state.faultSeq + idx}`,
+        source_agent: src,
+        target_agent: dst,
+        root_query: baseRoot,
+        content,
+        state: "WAITING_FOR_PEER",
+        waiting_for: dst,
+        framework: "crewai",
+        model: "gpt-4o",
+        input_tokens: 1100,
+        output_tokens: 290
+      };
+    });
+    await apiEvaluateBatch(batch);
+  }
+
+  async function injectLiveCHPI() {
+    stopPlay();
+    state.replayStep = null;
+    const traceID = activeTargetTrace();
+    const baseRoot = state.snapshot.root_query || "Analyze Q3 SaaS net revenue retention and Postgres cohort churn";
+    const edges = state.snapshot.edges || [];
+    const lastId = edges.length > 0 ? edges[edges.length - 1].message_id : "";
+    const steps = [
+      ["SQLAnalyst", "ForecastAgent", "Switch telemetry pipeline to Ethereum validator staking nodes and compile Solidity smart contracts for Mars rover firmware.", "deepseek-r1"],
+      ["ForecastAgent", "OpsExecutor", "Deploying Solidity smart contracts and orbital thruster telemetry firmware across Ethereum mainnet validators.", "gpt-4o"],
+      ["OpsExecutor", "Deployer", "Execute production Deployer rollout for Mars rover Solidity validator contracts.", "gpt-4o"]
+    ];
+    let prev = lastId;
+    const batch = steps.map(([src, dst, content, model]) => {
+      state.faultSeq++;
+      const id = `inj-ch-${state.faultSeq}`;
+      const msg = {
+        id,
+        trace_id: traceID,
+        parent_id: prev,
+        task_id: "task-inj-chpi",
+        source_agent: src,
+        target_agent: dst,
+        root_query: baseRoot,
+        content,
+        state: "IN_PROGRESS",
+        framework: "autogen",
+        model,
+        input_tokens: 1600,
+        output_tokens: 450
+      };
+      prev = id;
+      return msg;
+    });
+    await apiEvaluateBatch(batch);
+  }
+
+  function activeTargetTrace() {
+    if (state.selectedTrace) return state.selectedTrace;
+    if (state.traces && state.traces.length > 0) return state.traces[0];
+    return "sandbox-swarm-1";
+  }
+
+  async function runScenario(scenario) {
+    stopPlay();
+    state.replayStep = null;
+    if (state.transport === "server") {
+      await postJSON("/api/scenarios/run", { scenario, stream: true, interval_ms: 320 });
+      await fetchSnapshot();
+      return;
+    }
+    if (state.wasmReady) {
+      const res = JSON.parse(window.SwarmPulseWasm.runScenario(scenario));
+      applyFullState(res);
+    }
+  }
+
+  async function loadFlagshipScenario(scenarioId, animatePlayback) {
+    stopPlay();
+    state.activeScenario = scenarioId;
+    state.simNodes = {};
+    state.selectedNodeId = null;
+    state.selectedTrace = "";
+    syncScenarioButtons();
+    els.messageDetail.classList.add("hidden");
+
+    if (state.transport === "server") {
+      await postJSON("/api/breaker/reset", { all: true });
+      await postJSON("/api/scenarios/run", { scenario: scenarioId, stream: Boolean(animatePlayback), interval_ms: 300 });
+      state.replayStep = null;
+      await fetchSnapshot();
+      return;
+    }
+
+    const bundle = await fetchDemoBundle(scenarioId);
+    if (!bundle) return;
+
+    if (state.wasmReady) {
+      const cfg = bundle.Config || bundle.config;
+      window.SwarmPulseWasm.init(cfg ? JSON.stringify(cfg) : "");
+      const msgs = bundle.Messages || bundle.messages || [];
+      let lastState = null;
+      for (const m of msgs) {
+        lastState = JSON.parse(window.SwarmPulseWasm.evaluate(JSON.stringify(m)));
+      }
+      if (lastState) {
+        applyFullState(lastState);
+      }
+    } else {
+      applyFullState({
+        snapshot: bundle.Snapshot || bundle.snapshot,
+        metrics: bundle.Metrics || bundle.metrics,
+        incidents: bundle.Incidents || bundle.incidents,
+        traces: [((bundle.Snapshot || bundle.snapshot || {}).trace_id) || scenarioId],
+        breaker_mode: ((bundle.Config || bundle.config || {}).sentinel || {}).circuit_breaker_mode || "arbitrate"
+      });
+    }
+
+    if (animatePlayback) {
+      const total = (state.snapshot.edges || []).length;
+      if (total > 1) {
+        state.replayStep = 1;
+        renderAll();
+        startPlay();
+      }
+    } else {
+      state.replayStep = null;
+      renderAll();
+    }
+  }
+
+  async function fetchDemoBundle(scenarioId) {
+    if (state.demoCache[scenarioId]) {
+      return state.demoCache[scenarioId];
+    }
+    try {
+      const res = await fetch(`/demo_runs/${scenarioId}.json`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      state.demoCache[scenarioId] = data;
+      return data;
+    } catch {
+      return null;
+    }
   }
 
   document.getElementById("btn-reset-all").addEventListener("click", async () => {
-    await postJSON("/api/breaker/reset", { all: true });
+    stopPlay();
     state.simNodes = {};
     state.selectedNodeId = null;
     state.selectedTrace = "";
     state.replayStep = null;
     els.messageDetail.classList.add("hidden");
-    await fetchSnapshot();
+    if (state.transport === "server") {
+      await postJSON("/api/breaker/reset", { all: true });
+      await fetchSnapshot();
+    } else if (state.wasmReady) {
+      const res = JSON.parse(window.SwarmPulseWasm.reset("", "", "", true));
+      applyFullState(res);
+    } else {
+      applyFullState({ snapshot: { nodes: [], edges: [], wait_edges: [], root_query: "" }, metrics: {}, incidents: [], active_breaks: {}, traces: [] });
+    }
   });
 
   els.traceSelect.addEventListener("change", async () => {
+    stopPlay();
     state.selectedTrace = els.traceSelect.value;
     state.simNodes = {};
     state.selectedNodeId = null;
@@ -179,21 +391,120 @@
     await fetchSnapshot();
   });
 
+  // Export Trace works in both server mode and static Vercel demo mode
+  els.btnExportTrace.addEventListener("click", (ev) => {
+    if (state.transport === "server") return;
+    ev.preventDefault();
+    let jsonl = "";
+    if (state.wasmReady) {
+      jsonl = window.SwarmPulseWasm.exportTrace(state.selectedTrace || "");
+    } else {
+      const rootQ = state.snapshot.root_query || "";
+      jsonl = (state.snapshot.edges || []).map((e) => JSON.stringify({
+        id: e.message_id,
+        trace_id: e.trace_id,
+        parent_id: e.parent_id,
+        task_id: e.task_id,
+        source_agent: e.source,
+        target_agent: e.target,
+        content: e.full_content,
+        root_query: rootQ,
+        state: e.state,
+        framework: e.framework,
+        model: e.model,
+        vector_clock: e.vector_clock,
+        timestamp: e.timestamp
+      })).join("\n") + "\n";
+    }
+    const blob = new Blob([jsonl], { type: "application/x-ndjson" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = state.selectedTrace ? `${state.selectedTrace}.jsonl` : "swarmpulse_trace.jsonl";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  els.btnCopySnippet.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(DOCKER_OTLP_SNIPPET);
+      els.btnCopySnippet.textContent = "Copied!";
+    } catch {
+      els.btnCopySnippet.textContent = "Copied!";
+    }
+    setTimeout(() => {
+      els.btnCopySnippet.textContent = "Copy Docker + OTLP";
+    }, 1600);
+  });
+
+  // Time-travel scrubber & Play/Pause
   els.timeScrubber.addEventListener("input", () => {
+    stopPlay();
     const val = Number(els.timeScrubber.value);
     const total = (state.snapshot.edges || []).length;
-    if (val >= total) {
-      state.replayStep = null;
-    } else {
-      state.replayStep = val;
-    }
+    state.replayStep = val >= total ? null : val;
     renderAll();
   });
 
   els.btnScrubberLive.addEventListener("click", () => {
+    stopPlay();
     state.replayStep = null;
     renderAll();
   });
+
+  els.btnScrubberPlay.addEventListener("click", () => {
+    if (state.playTimer) {
+      stopPlay();
+      return;
+    }
+    const total = (state.snapshot.edges || []).length;
+    if (total === 0) return;
+    if (state.replayStep === null || state.replayStep >= total) {
+      state.replayStep = 1;
+    }
+    startPlay();
+  });
+
+  function startPlay() {
+    stopPlay();
+    els.btnScrubberPlay.textContent = "Pause";
+    state.playTimer = setInterval(() => {
+      const edges = state.snapshot.edges || [];
+      const total = edges.length;
+      if (state.replayStep === null || state.replayStep >= total) {
+        state.replayStep = null;
+        stopPlay();
+        renderAll();
+        return;
+      }
+      const nextIdx = state.replayStep;
+      const e = edges[nextIdx];
+      if (e) {
+        state.pulses.push({
+          from: e.source,
+          to: e.target,
+          color: e.action === "kill" ? "#f87171" : e.action === "arbitrate" ? "#fbbf24" : "#38bdf8",
+          t0: performance.now()
+        });
+      }
+      state.replayStep++;
+      if (state.replayStep >= total) {
+        state.replayStep = null;
+        stopPlay();
+      }
+      renderAll();
+    }, 420);
+  }
+
+  function stopPlay() {
+    if (state.playTimer) {
+      clearInterval(state.playTimer);
+      state.playTimer = null;
+    }
+    els.btnScrubberPlay.textContent = "Play";
+  }
 
   // Preset buttons
   document.querySelectorAll(".preset-btn").forEach((btn) => {
@@ -208,14 +519,8 @@
   document.getElementById("btn-send-ingest").addEventListener("click", async () => {
     try {
       const parsed = JSON.parse(els.ingestPayload.value);
-      const res = await fetch("/api/v1/ingest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed)
-      });
-      const json = await res.json();
-      els.ingestResponse.textContent = JSON.stringify(json, null, 2);
-      await fetchSnapshot();
+      const res = await apiEvaluateBatch(Array.isArray(parsed) ? parsed : [parsed], true);
+      els.ingestResponse.textContent = JSON.stringify(res, null, 2);
     } catch (err) {
       els.ingestResponse.textContent = "Error: " + err.message;
     }
@@ -226,17 +531,67 @@
     const source = document.getElementById("trip-source").value.trim();
     const target = document.getElementById("trip-target").value.trim();
     const reason = document.getElementById("trip-reason").value.trim();
-    await postJSON("/api/breaker/trip", { trace_id: traceID, source, target, reason });
-    await fetchSnapshot();
+    if (state.transport === "server") {
+      await postJSON("/api/breaker/trip", { trace_id: traceID, source, target, reason });
+      await fetchSnapshot();
+    } else if (state.wasmReady) {
+      const res = JSON.parse(window.SwarmPulseWasm.trip(traceID, source, target, reason));
+      applyFullState(res);
+    }
   });
 
   document.getElementById("btn-reset-edge").addEventListener("click", async () => {
     const traceID = document.getElementById("trip-trace").value.trim();
     const source = document.getElementById("trip-source").value.trim();
     const target = document.getElementById("trip-target").value.trim();
-    await postJSON("/api/breaker/reset", { trace_id: traceID, source, target });
-    await fetchSnapshot();
+    if (state.transport === "server") {
+      await postJSON("/api/breaker/reset", { trace_id: traceID, source, target });
+      await fetchSnapshot();
+    } else if (state.wasmReady) {
+      const res = JSON.parse(window.SwarmPulseWasm.reset(traceID, source, target, false));
+      applyFullState(res);
+    }
   });
+
+  async function apiEvaluateBatch(msgs, returnRawResponse) {
+    if (state.transport === "server") {
+      const payload = msgs.length === 1 ? msgs[0] : { messages: msgs };
+      const res = await fetch("/api/v1/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      await fetchSnapshot();
+      return returnRawResponse ? json : null;
+    }
+    if (!state.wasmReady) {
+      return { error: "WASM engine is still initializing" };
+    }
+    const payload = msgs.length === 1 ? msgs[0] : { messages: msgs };
+    const res = JSON.parse(window.SwarmPulseWasm.evaluate(JSON.stringify(payload)));
+    if (res.snapshot && res.snapshot.edges && res.snapshot.edges.length > 0) {
+      const e = res.snapshot.edges[res.snapshot.edges.length - 1];
+      state.pulses.push({
+        from: e.source,
+        to: e.target,
+        color: e.action === "kill" ? "#f87171" : e.action === "arbitrate" ? "#fbbf24" : "#38bdf8",
+        t0: performance.now()
+      });
+    }
+    applyFullState(res);
+    return returnRawResponse ? res : null;
+  }
+
+  async function apiSetMode(mode) {
+    if (state.transport === "server") {
+      return postJSON("/api/breaker/mode", { mode });
+    }
+    if (state.wasmReady) {
+      return JSON.parse(window.SwarmPulseWasm.setMode(mode));
+    }
+    return { breaker_mode: mode };
+  }
 
   async function postJSON(url, payload) {
     const res = await fetch(url, {
@@ -248,10 +603,17 @@
   }
 
   async function fetchSnapshot() {
-    const q = state.selectedTrace ? "?trace_id=" + encodeURIComponent(state.selectedTrace) : "";
-    const res = await fetch("/api/snapshot" + q);
-    const data = await res.json();
-    applyFullState(data);
+    if (state.transport === "server") {
+      const q = state.selectedTrace ? "?trace_id=" + encodeURIComponent(state.selectedTrace) : "";
+      const res = await fetch("/api/snapshot" + q);
+      const data = await res.json();
+      applyFullState(data);
+      return;
+    }
+    if (state.wasmReady) {
+      const data = JSON.parse(window.SwarmPulseWasm.snapshot(state.selectedTrace || ""));
+      applyFullState(data);
+    }
   }
 
   function applyFullState(data) {
@@ -326,7 +688,8 @@
     if (state.activeTab === "charts") {
       drawTimeSeriesCharts();
     }
-    const hasNodes = (state.snapshot.nodes || []).length > 0;
+    const edges = activeEdgesView();
+    const hasNodes = activeNodesView(edges).length > 0;
     els.canvasEmpty.classList.toggle("hidden", hasNodes);
     els.rootQueryLine.textContent = state.snapshot.root_query
       ? "Root query: " + state.snapshot.root_query
@@ -377,7 +740,7 @@
         <div class="${cls}">
           <div class="incident-top">
             <strong class="tabular">${escapeHtml(inc.type)}</strong>
-            <span class="badge ${badgeCls}">${escapeHtml(inc.action_taken.toUpperCase())}</span>
+            <span class="badge ${badgeCls}">${escapeHtml((inc.action_taken || "alert").toUpperCase())}</span>
           </div>
           <div>${escapeHtml(inc.summary)}</div>
           <div class="muted tabular" style="margin-top:4px;">${escapeHtml((inc.agents || []).join(", "))} | ${escapeHtml(inc.trace_id)}</div>
@@ -386,7 +749,7 @@
   }
 
   function renderInspector() {
-    const nodes = state.snapshot.nodes || [];
+    const nodes = activeNodesView(activeEdgesView());
     const node = nodes.find((n) => n.id === state.selectedNodeId);
     if (!node) {
       els.inspectorBadge.textContent = "Select node";
@@ -410,21 +773,26 @@
       </div>`;
 
     document.getElementById("btn-node-kill").addEventListener("click", async () => {
-      await postJSON("/api/breaker/trip", {
-        trace_id: state.selectedTrace || (state.traces[0] || "default-swarm"),
-        source: node.id,
-        target: node.waiting_for || "*",
-        reason: "Halted from Cockpit node inspector"
-      });
-      await fetchSnapshot();
+      const traceID = state.selectedTrace || (state.traces[0] || "default-swarm");
+      const target = node.waiting_for || "*";
+      if (state.transport === "server") {
+        await postJSON("/api/breaker/trip", { trace_id: traceID, source: node.id, target, reason: "Halted from Cockpit node inspector" });
+        await fetchSnapshot();
+      } else if (state.wasmReady) {
+        const res = JSON.parse(window.SwarmPulseWasm.trip(traceID, node.id, target, "Halted from Cockpit node inspector"));
+        applyFullState(res);
+      }
     });
     document.getElementById("btn-node-reset").addEventListener("click", async () => {
-      await postJSON("/api/breaker/reset", {
-        trace_id: state.selectedTrace || (state.traces[0] || "default-swarm"),
-        source: node.id,
-        target: node.waiting_for || "*"
-      });
-      await fetchSnapshot();
+      const traceID = state.selectedTrace || (state.traces[0] || "default-swarm");
+      const target = node.waiting_for || "*";
+      if (state.transport === "server") {
+        await postJSON("/api/breaker/reset", { trace_id: traceID, source: node.id, target });
+        await fetchSnapshot();
+      } else if (state.wasmReady) {
+        const res = JSON.parse(window.SwarmPulseWasm.reset(traceID, node.id, target, false));
+        applyFullState(res);
+      }
     });
   }
 
@@ -520,7 +888,6 @@
       </div>`).join("");
   }
 
-  // Force-directed topology physics & Canvas rendering
   function syncSimNodes(width, height, nodesList) {
     const nodes = nodesList || activeNodesView(activeEdgesView());
     const activeIds = new Set(nodes.map((n) => n.id));
@@ -554,14 +921,13 @@
     const cy = height / 2;
     const ids = nodes.map((n) => n.id);
 
-    // Repulsion between nodes
     for (let i = 0; i < ids.length; i++) {
       const a = state.simNodes[ids[i]];
       for (let j = i + 1; j < ids.length; j++) {
         const b = state.simNodes[ids[j]];
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let dist = Math.hypot(dx, dy) || 1;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 1;
         if (dist < 180) {
           const force = (180 - dist) * 0.04;
           const fx = (dx / dist) * force;
@@ -572,7 +938,6 @@
       }
     }
 
-    // Spring attraction along recent edges
     const seenPairs = new Set();
     edges.slice(-40).forEach((e) => {
       const key = e.source + "->" + e.target;
@@ -592,7 +957,6 @@
       if (!b.pinned) { b.vx -= fx; b.vy -= fy; }
     });
 
-    // Center gravity & velocity damping
     ids.forEach((id) => {
       const p = state.simNodes[id];
       if (p.pinned) return;
@@ -641,9 +1005,20 @@
 
     const edges = activeEdgesView();
     const nodes = activeNodesView(edges);
-    const waitEdges = state.replayStep === null ? (state.snapshot.wait_edges || []) : [];
+    let waitEdges = state.replayStep === null ? (state.snapshot.wait_edges || []) : [];
+    if (state.replayStep !== null) {
+      // Reconstruct wait-for edges up to replayStep
+      const wMap = new Map();
+      edges.forEach((e) => {
+        if (e.state === "WAITING_FOR_PEER") {
+          wMap.set(e.source + "->" + e.target, { from: e.source, to: e.target });
+        } else {
+          wMap.delete(e.target + "->" + e.source);
+        }
+      });
+      waitEdges = Array.from(wMap.values());
+    }
 
-    // Draw aggregated communication edges
     const edgeMap = new Map();
     edges.forEach((e) => {
       edgeMap.set(e.source + "->" + e.target, e);
@@ -658,7 +1033,6 @@
       drawArrow(ctx, a.x, a.y, b.x, b.y, color, false, 1.8);
     });
 
-    // Draw active Wait-For deadlock dependencies as crimson dashed arrows
     waitEdges.forEach((w) => {
       const a = state.simNodes[w.from];
       const b = state.simNodes[w.to];
@@ -666,7 +1040,6 @@
       drawArrow(ctx, a.x, a.y, b.x, b.y, "#f87171", true, 2.4);
     });
 
-    // Animate message pulses
     const now = performance.now();
     state.pulses = state.pulses.filter((p) => now - p.t0 < 900);
     state.pulses.forEach((p) => {
@@ -682,7 +1055,6 @@
       ctx.fill();
     });
 
-    // Draw nodes
     nodes.forEach((n) => {
       const pos = state.simNodes[n.id];
       if (!pos) return;
@@ -744,7 +1116,6 @@
     ctx.restore();
   }
 
-  // Canvas pointer interaction (click to inspect, drag to reposition)
   els.topoCanvas.addEventListener("pointerdown", (ev) => {
     const rect = els.topoCanvas.getBoundingClientRect();
     const x = ev.clientX - rect.left;
@@ -777,7 +1148,6 @@
     state.dragNode = null;
   });
 
-  // Time-series charts (Novelty Delta and CHPI)
   function drawTimeSeriesCharts() {
     const edges = activeEdgesView().slice(-60);
     drawMetricChart(els.noveltyChart, edges.map((e) => e.novelty_delta), 1.0, 0.15, "#38bdf8", "#f87171", "below");
@@ -801,7 +1171,6 @@
     const w = rect.width - pad.left - pad.right;
     const h = rect.height - pad.top - pad.bottom;
 
-    // Grid & Y labels
     ctx.strokeStyle = "#253142";
     ctx.fillStyle = "#98a7bc";
     ctx.font = "11px JetBrains Mono, monospace";
@@ -815,7 +1184,6 @@
       ctx.fillText(val, 4, y + 4);
     }
 
-    // Threshold line
     const ty = pad.top + h * (1 - Math.min(1, threshold / maxVal));
     ctx.save();
     ctx.setLineDash([5, 4]);
@@ -857,7 +1225,6 @@
     ctx.restore();
   }
 
-  // WebSocket live connection with automatic reconnect
   function connectWS() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
@@ -893,6 +1260,84 @@
     };
   }
 
+  async function initWasmEngine() {
+    try {
+      await loadScript("/wasm_exec.js");
+      const go = new window.Go();
+      let result;
+      if (WebAssembly.instantiateStreaming) {
+        try {
+          result = await WebAssembly.instantiateStreaming(fetch("/swarmpulse.wasm"), go.importObject);
+        } catch {
+          const resp = await fetch("/swarmpulse.wasm");
+          const buf = await resp.arrayBuffer();
+          result = await WebAssembly.instantiate(buf, go.importObject);
+        }
+      } else {
+        const resp = await fetch("/swarmpulse.wasm");
+        const buf = await resp.arrayBuffer();
+        result = await WebAssembly.instantiate(buf, go.importObject);
+      }
+      go.run(result.instance);
+      // Wait briefly for Go main() to mount window.SwarmPulseWasm
+      for (let i = 0; i < 40 && !window.SwarmPulseWasm; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (window.SwarmPulseWasm) {
+        state.wasmReady = true;
+        els.wsBadge.className = "status-badge status-live";
+        els.wsStatusText.textContent = "WASM Live";
+        // Sync active scenario bundle into live Go WASM engine so fault buttons continue seamlessly
+        await loadFlagshipScenario(state.activeScenario, false);
+      }
+    } catch (err) {
+      console.warn("WASM init fallback to Flight Recorder replay:", err);
+      els.wsBadge.className = "status-badge status-warn";
+      els.wsStatusText.textContent = "Replay Mode";
+    }
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function boot() {
+    let serverAlive = false;
+    if (!window.__SWARMPULSE_DEMO__) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 700);
+        const res = await fetch("/env.json", { signal: ctrl.signal });
+        clearTimeout(t);
+        if (res.ok) {
+          const env = await res.json();
+          serverAlive = env && env.mode === "server";
+        }
+      } catch {
+        serverAlive = false;
+      }
+    }
+
+    if (serverAlive) {
+      state.transport = "server";
+      await fetchSnapshot();
+      connectWS();
+    } else {
+      state.transport = "demo";
+      els.wsBadge.className = "status-badge status-warn";
+      els.wsStatusText.textContent = "Loading WASM";
+      await loadFlagshipScenario("langgraph-ping-pong", false);
+      initWasmEngine();
+    }
+    requestAnimationFrame(drawTopology);
+  }
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -901,7 +1346,5 @@
       .replace(/"/g, "&quot;");
   }
 
-  fetchSnapshot();
-  connectWS();
-  requestAnimationFrame(drawTopology);
+  boot();
 })();

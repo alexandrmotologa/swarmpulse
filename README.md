@@ -11,6 +11,14 @@
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
 </p>
 
+<p align="center">
+  <a href="https://swarmpulse.vercel.app"><img src="https://img.shields.io/badge/Open%20Live%20Swarm%20Simulator%20%26%20Flight%20Recorder%20(Vercel)-Launch%20Sandbox-10B981?style=for-the-badge&logo=vercel&logoColor=white" alt="Open Live Swarm Simulator and Flight Recorder (Vercel)" /></a>
+</p>
+
+<p align="center">
+  Step through Lamport vector clocks with the time-travel scrubber, replay pre-recorded LangGraph, CrewAI, and AutoGen failures, inject live loops or Tarjan SCC deadlocks in Go WebAssembly, and switch circuit-breaker modes at <a href="https://swarmpulse.vercel.app">https://swarmpulse.vercel.app</a>.
+</p>
+
 Real-time observability daemon, transparent reverse proxy, and circuit breaker for multi-agent AI swarms. Built in Go with a low memory footprint (under 20 MB RSS) and an embedded web cockpit on port 8585.
 
 `swarmpulse` monitors inter-agent communication across LangGraph, CrewAI, AutoGen, OpenAI Swarm, and OpenTelemetry traces. It detects infinite ping-pong loops when semantic novelty drops, catches asynchronous circular wait deadlocks with Tarjan's Strongly Connected Components algorithm, tracks cascading hallucination drift via CHPI, and injects supervisory arbitration prompts or trips a hard circuit breaker before runaway API bills accumulate.
@@ -29,8 +37,8 @@ Real-time observability daemon, transparent reverse proxy, and circuit breaker f
 - **Tarjan SCC Deadlock and Orphan Sweeper**: Maintains an in-memory task lifecycle state machine (`SUBMITTED`, `IN_PROGRESS`, `WAITING_FOR_PEER`, `COMPLETED`, `FAILED`, `BROKEN`), runs Tarjan's SCC solver in O(V+E) time, and sweeps stalled tasks in the background (`--orphan-sweep`) even during total traffic silence.
 - **CHPI Drift and Per-Agent Policy Gates**: Scores semantic drift from the root task query scaled by delegation depth, and enforces per-agent safety gates (`chpi_gate_agents`), blocked edges (`deny_edges`), and per-agent token budgets (`max_tokens_per_agent`).
 - **Flight Recorder, FinOps, Prometheus, and Webhooks**: Supports append-only JSONL flight recording (`--record`), downloads via `/api/export/trace`, tracks USD cost and loop savings at `/metrics`, and dispatches cooldown-deduplicated webhooks.
-- **Embedded Web Cockpit (:8585)**: Serves an interactive force-directed swarm topology canvas, time-travel replay scrubber, Lamport vector clock waterfall with lexical token diff, novelty and CHPI charts, and live breaker controls over HTTP and WebSocket (`/ws`).
-- **Zero-Dependency SDKs and Deployment Stack**: Includes [Python](sdk/python/swarmpulse_client.py) and [TypeScript](sdk/ts/swarmpulse.ts) clients plus a distroless [Dockerfile](deploy/Dockerfile), [docker-compose.yml](deploy/docker-compose.yml), and [Grafana dashboard](deploy/grafana-dashboard.json).
+- **Embedded Web Cockpit (:8585) and Go WASM Simulator**: Serves an interactive force-directed swarm topology canvas, time-travel replay scrubber with Play/Pause, Lamport vector clock waterfall with lexical token diff, novelty and CHPI charts, and live fault injection over HTTP/WebSocket or browser Go WebAssembly (`make build-demo`).
+- **Zero-Dependency SDKs and Deployment Stack**: Includes [Python](sdk/python/swarmpulse_client.py) and [TypeScript](sdk/ts/swarmpulse.ts) clients, runnable quickstarts in [examples](examples/quickstart_langgraph.py), plus a distroless [Dockerfile](deploy/Dockerfile), [docker-compose.yml](deploy/docker-compose.yml), and [Grafana dashboard](deploy/grafana-dashboard.json).
 
 ## Cockpit Views
 
@@ -56,7 +64,14 @@ go build -ldflags="-s -w" -o swarmpulse ./cmd/swarmpulse
 ./swarmpulse cockpit --port 8585 --trace ./examples/traces/pingpong_coder_reviewer.json
 ```
 
-Open `http://localhost:8585` to inspect the live topology, causal waterfall, CHPI charts, and trigger streaming scenarios (`Sim Loop`, `Sim Deadlock`, `Sim CHPI`).
+Open `http://localhost:8585` to inspect the live topology, causal waterfall, CHPI charts, and inject faults or replay scenarios.
+
+### Export flagship traces and build static WASM demo
+
+```bash
+./swarmpulse export-demo --out ./dist-demo/demo_runs
+make build-demo
+```
 
 ### Run live monitoring and transparent proxy
 
@@ -110,7 +125,7 @@ Copy `swarmpulse.example.yaml` to `swarmpulse.yaml` and pass `--config swarmpuls
 
 ```bash
 go test -race -v ./...
-go test -bench=BenchmarkSentinelEvaluate -benchmem ./test
+go test -bench=. -benchmem ./test
 ```
 
 ## License

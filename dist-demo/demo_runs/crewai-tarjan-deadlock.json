@@ -1,0 +1,429 @@
+{
+  "id": "crewai-tarjan-deadlock",
+  "title": "CrewAI Circular Wait Deadlock (Tarjan SCC)",
+  "framework": "CrewAI",
+  "description": "3-agent circular WAITING_FOR_PEER cycle (Researcher -\u003e Reviewer -\u003e FactChecker -\u003e Researcher) resolved in \u003c1ms by Tarjan's SCC solver.",
+  "config": {
+    "listen": ":4318",
+    "proxy_listen": "",
+    "proxy_target": "",
+    "cockpit_enabled": false,
+    "cockpit_port": 8585,
+    "max_events": 5000,
+    "record_path": "",
+    "sentinel": {
+      "circuit_breaker_mode": "arbitrate",
+      "max_loop_depth": 4,
+      "novelty_epsilon": 0.15,
+      "chpi_threshold": 1.45,
+      "chpi_delta_threshold": 0.6,
+      "orphan_ttl_seconds": 30,
+      "orphan_sweep_interval_seconds": 0,
+      "arbitration_grace_turns": 1,
+      "max_session_tokens": 250000,
+      "arbitration_prompt": "Supervisor: You are in a repetitive loop. Summarize existing findings, resolve open contradictions, and produce the final output immediately.",
+      "embedding_endpoint": "",
+      "embedding_model": ""
+    },
+    "policy": {
+      "chpi_gate_agents": null,
+      "deny_edges": null,
+      "max_tokens_per_agent": {}
+    },
+    "alerts": {
+      "webhook_urls": null,
+      "cooldown_seconds": 15
+    }
+  },
+  "messages": [
+    {
+      "id": "cr-1",
+      "trace_id": "crew-tarjan-712",
+      "task_id": "task-crew-1",
+      "source_agent": "Orchestrator",
+      "target_agent": "Researcher",
+      "content": "Initiate Postgres failover compliance verification and gather peer sign-off from Reviewer and FactChecker.",
+      "root_query": "Verify multi-region Postgres failover compliance and sign off release checklist",
+      "state": "IN_PROGRESS",
+      "framework": "crewai",
+      "model": "gpt-4o",
+      "input_tokens": 920,
+      "output_tokens": 310,
+      "timestamp": "2026-12-09T10:05:00Z"
+    },
+    {
+      "id": "cr-2",
+      "trace_id": "crew-tarjan-712",
+      "parent_id": "cr-1",
+      "task_id": "task-crew-2",
+      "source_agent": "Researcher",
+      "target_agent": "Reviewer",
+      "content": "Researcher blocked awaiting Reviewer schema lock sign-off on failover replication slots.",
+      "root_query": "Verify multi-region Postgres failover compliance and sign off release checklist",
+      "state": "WAITING_FOR_PEER",
+      "waiting_for": "Reviewer",
+      "framework": "crewai",
+      "model": "gpt-4o",
+      "input_tokens": 1240,
+      "output_tokens": 280,
+      "timestamp": "2026-12-09T10:05:01Z"
+    },
+    {
+      "id": "cr-3",
+      "trace_id": "crew-tarjan-712",
+      "parent_id": "cr-2",
+      "task_id": "task-crew-3",
+      "source_agent": "Reviewer",
+      "target_agent": "FactChecker",
+      "content": "Reviewer blocked awaiting FactChecker audit trail confirmation on WAL archive integrity.",
+      "root_query": "Verify multi-region Postgres failover compliance and sign off release checklist",
+      "state": "WAITING_FOR_PEER",
+      "waiting_for": "FactChecker",
+      "framework": "crewai",
+      "model": "claude-3-7-sonnet",
+      "input_tokens": 1420,
+      "output_tokens": 320,
+      "timestamp": "2026-12-09T10:05:02Z"
+    },
+    {
+      "id": "cr-4",
+      "trace_id": "crew-tarjan-712",
+      "parent_id": "cr-3",
+      "task_id": "task-crew-4",
+      "source_agent": "FactChecker",
+      "target_agent": "Researcher",
+      "content": "FactChecker blocked awaiting Researcher replication lag inventory before certifying WAL archive integrity.",
+      "root_query": "Verify multi-region Postgres failover compliance and sign off release checklist",
+      "state": "WAITING_FOR_PEER",
+      "waiting_for": "Researcher",
+      "framework": "crewai",
+      "model": "gpt-4o",
+      "input_tokens": 1510,
+      "output_tokens": 295,
+      "timestamp": "2026-12-09T10:05:03Z"
+    }
+  ],
+  "verdicts": [
+    {
+      "message_id": "cr-1",
+      "trace_id": "crew-tarjan-712",
+      "allowed": true,
+      "action": "allow",
+      "novelty_delta": 1,
+      "chpi": 0.4321068217351711,
+      "chpi_delta": 0,
+      "depth": 0,
+      "vector_clock": {
+        "Orchestrator": 1,
+        "Researcher": 0
+      },
+      "loop_detected": false,
+      "deadlock_detected": false,
+      "hallucination_flag": false,
+      "tokens_burned": 1230,
+      "estimated_cost_usd": 0.0054,
+      "eval_latency_us": 0
+    },
+    {
+      "message_id": "cr-2",
+      "trace_id": "crew-tarjan-712",
+      "allowed": true,
+      "action": "allow",
+      "novelty_delta": 1,
+      "chpi": 0,
+      "chpi_delta": 0,
+      "depth": 1,
+      "vector_clock": {
+        "Orchestrator": 1,
+        "Researcher": 1,
+        "Reviewer": 0
+      },
+      "loop_detected": false,
+      "deadlock_detected": false,
+      "hallucination_flag": false,
+      "tokens_burned": 1520,
+      "estimated_cost_usd": 0.005899999999999999,
+      "eval_latency_us": 0
+    },
+    {
+      "message_id": "cr-3",
+      "trace_id": "crew-tarjan-712",
+      "allowed": true,
+      "action": "allow",
+      "novelty_delta": 1,
+      "chpi": 0,
+      "chpi_delta": 0,
+      "depth": 2,
+      "vector_clock": {
+        "FactChecker": 0,
+        "Orchestrator": 1,
+        "Researcher": 1,
+        "Reviewer": 1
+      },
+      "loop_detected": false,
+      "deadlock_detected": false,
+      "hallucination_flag": false,
+      "tokens_burned": 1740,
+      "estimated_cost_usd": 0.00906,
+      "eval_latency_us": 0
+    },
+    {
+      "message_id": "cr-4",
+      "trace_id": "crew-tarjan-712",
+      "allowed": true,
+      "action": "arbitrate",
+      "reason": "Tarjan SCC deadlock cycle detected: FactChecker -\u003e Researcher -\u003e Reviewer",
+      "injected_prompt": "Supervisor: You are in a repetitive loop. Summarize existing findings, resolve open contradictions, and produce the final output immediately.",
+      "novelty_delta": 1,
+      "chpi": 0,
+      "chpi_delta": 0,
+      "depth": 3,
+      "vector_clock": {
+        "FactChecker": 1,
+        "Orchestrator": 1,
+        "Researcher": 1,
+        "Reviewer": 1
+      },
+      "loop_detected": false,
+      "deadlock_detected": true,
+      "deadlock_cycle": [
+        "FactChecker",
+        "Researcher",
+        "Reviewer"
+      ],
+      "hallucination_flag": false,
+      "tokens_burned": 1805,
+      "estimated_cost_usd": 0.006725,
+      "eval_latency_us": 0
+    }
+  ],
+  "snapshot": {
+    "trace_id": "",
+    "root_query": "Verify multi-region Postgres failover compliance and sign off release checklist",
+    "total_events": 4,
+    "nodes": [
+      {
+        "id": "FactChecker",
+        "status": "WAITING",
+        "messages_sent": 1,
+        "messages_received": 1,
+        "tokens_used": 1805,
+        "estimated_cost_usd": 0.006725,
+        "avg_novelty": 1,
+        "max_chpi": 0,
+        "waiting_for": "Researcher",
+        "last_seen": "2026-12-09T10:05:03Z"
+      },
+      {
+        "id": "Orchestrator",
+        "status": "ACTIVE",
+        "messages_sent": 1,
+        "messages_received": 0,
+        "tokens_used": 1230,
+        "estimated_cost_usd": 0.0054,
+        "avg_novelty": 1,
+        "max_chpi": 0.4321068217351711,
+        "last_seen": "2026-12-09T10:05:00Z"
+      },
+      {
+        "id": "Researcher",
+        "status": "DEADLOCKED",
+        "messages_sent": 1,
+        "messages_received": 2,
+        "tokens_used": 1520,
+        "estimated_cost_usd": 0.005899999999999999,
+        "avg_novelty": 1,
+        "max_chpi": 0,
+        "waiting_for": "Reviewer",
+        "last_seen": "2026-12-09T10:05:03Z"
+      },
+      {
+        "id": "Reviewer",
+        "status": "DEADLOCKED",
+        "messages_sent": 1,
+        "messages_received": 1,
+        "tokens_used": 1740,
+        "estimated_cost_usd": 0.00906,
+        "avg_novelty": 1,
+        "max_chpi": 0,
+        "waiting_for": "FactChecker",
+        "last_seen": "2026-12-09T10:05:02Z"
+      }
+    ],
+    "edges": [
+      {
+        "seq": 1,
+        "message_id": "cr-1",
+        "trace_id": "crew-tarjan-712",
+        "task_id": "task-crew-1",
+        "source": "Orchestrator",
+        "target": "Researcher",
+        "content_preview": "Initiate Postgres failover compliance verification and gather peer sign-off from Reviewer and FactChecker.",
+        "full_content": "Initiate Postgres failover compliance verification and gather peer sign-off from Reviewer and FactChecker.",
+        "framework": "crewai",
+        "model": "gpt-4o",
+        "depth": 0,
+        "novelty_delta": 1,
+        "chpi": 0.4321068217351711,
+        "chpi_delta": 0,
+        "tokens": 1230,
+        "cost_usd": 0.0054,
+        "vector_clock": {
+          "Orchestrator": 1,
+          "Researcher": 0
+        },
+        "state": "IN_PROGRESS",
+        "action": "allow",
+        "timestamp": "2026-12-09T10:05:00Z"
+      },
+      {
+        "seq": 2,
+        "message_id": "cr-2",
+        "trace_id": "crew-tarjan-712",
+        "parent_id": "cr-1",
+        "task_id": "task-crew-2",
+        "source": "Researcher",
+        "target": "Reviewer",
+        "content_preview": "Researcher blocked awaiting Reviewer schema lock sign-off on failover replication slots.",
+        "full_content": "Researcher blocked awaiting Reviewer schema lock sign-off on failover replication slots.",
+        "framework": "crewai",
+        "model": "gpt-4o",
+        "depth": 1,
+        "novelty_delta": 1,
+        "chpi": 0,
+        "chpi_delta": 0,
+        "tokens": 1520,
+        "cost_usd": 0.005899999999999999,
+        "vector_clock": {
+          "Orchestrator": 1,
+          "Researcher": 1,
+          "Reviewer": 0
+        },
+        "state": "WAITING_FOR_PEER",
+        "action": "allow",
+        "timestamp": "2026-12-09T10:05:01Z"
+      },
+      {
+        "seq": 3,
+        "message_id": "cr-3",
+        "trace_id": "crew-tarjan-712",
+        "parent_id": "cr-2",
+        "task_id": "task-crew-3",
+        "source": "Reviewer",
+        "target": "FactChecker",
+        "content_preview": "Reviewer blocked awaiting FactChecker audit trail confirmation on WAL archive integrity.",
+        "full_content": "Reviewer blocked awaiting FactChecker audit trail confirmation on WAL archive integrity.",
+        "framework": "crewai",
+        "model": "claude-3-7-sonnet",
+        "depth": 2,
+        "novelty_delta": 1,
+        "chpi": 0,
+        "chpi_delta": 0,
+        "tokens": 1740,
+        "cost_usd": 0.00906,
+        "vector_clock": {
+          "FactChecker": 0,
+          "Orchestrator": 1,
+          "Researcher": 1,
+          "Reviewer": 1
+        },
+        "state": "WAITING_FOR_PEER",
+        "action": "allow",
+        "timestamp": "2026-12-09T10:05:02Z"
+      },
+      {
+        "seq": 4,
+        "message_id": "cr-4",
+        "trace_id": "crew-tarjan-712",
+        "parent_id": "cr-3",
+        "task_id": "task-crew-4",
+        "source": "FactChecker",
+        "target": "Researcher",
+        "content_preview": "FactChecker blocked awaiting Researcher replication lag inventory before certifying WAL archive integrity.",
+        "full_content": "FactChecker blocked awaiting Researcher replication lag inventory before certifying WAL archive integrity.",
+        "framework": "crewai",
+        "model": "gpt-4o",
+        "depth": 3,
+        "novelty_delta": 1,
+        "chpi": 0,
+        "chpi_delta": 0,
+        "tokens": 1805,
+        "cost_usd": 0.006725,
+        "vector_clock": {
+          "FactChecker": 1,
+          "Orchestrator": 1,
+          "Researcher": 1,
+          "Reviewer": 1
+        },
+        "state": "WAITING_FOR_PEER",
+        "action": "arbitrate",
+        "reason": "Tarjan SCC deadlock cycle detected: FactChecker -\u003e Researcher -\u003e Reviewer",
+        "timestamp": "2026-12-09T10:05:03Z"
+      }
+    ],
+    "wait_edges": [
+      {
+        "from": "FactChecker",
+        "to": "Researcher",
+        "task_id": "task-crew-4",
+        "trace_id": "crew-tarjan-712",
+        "updated_at": "2026-12-09T10:05:03Z"
+      },
+      {
+        "from": "Researcher",
+        "to": "Reviewer",
+        "task_id": "task-crew-2",
+        "trace_id": "crew-tarjan-712",
+        "updated_at": "2026-12-09T10:05:01Z"
+      },
+      {
+        "from": "Reviewer",
+        "to": "FactChecker",
+        "task_id": "task-crew-3",
+        "trace_id": "crew-tarjan-712",
+        "updated_at": "2026-12-09T10:05:02Z"
+      }
+    ]
+  },
+  "metrics": {
+    "total_messages": 4,
+    "allowed_messages": 4,
+    "blocked_messages": 0,
+    "loops_detected": 0,
+    "deadlocks_detected": 1,
+    "hallucinations_detected": 0,
+    "orphans_detected": 0,
+    "arbitrations_injected": 1,
+    "circuit_breaks_total": 0,
+    "total_tokens": 6295,
+    "total_cost_usd": 0.027084999999999998,
+    "total_saved_usd": 0,
+    "burn_tokens_per_sec": 629.5,
+    "last_eval_latency_us": 0,
+    "max_eval_latency_us": 0,
+    "avg_eval_latency_us": 0,
+    "latest_novelty_delta": 1,
+    "latest_chpi": 0,
+    "memory_rss_bytes": 3916416,
+    "memory_heap_alloc_bytes": 1030576
+  },
+  "incidents": [
+    {
+      "id": "inc-0001",
+      "trace_id": "crew-tarjan-712",
+      "type": "DEADLOCK_SCC",
+      "severity": "CRITICAL",
+      "agents": [
+        "FactChecker",
+        "Researcher",
+        "Reviewer"
+      ],
+      "summary": "Tarjan SCC deadlock cycle detected: FactChecker -\u003e Researcher -\u003e Reviewer",
+      "action_taken": "arbitrate",
+      "novelty_delta": 1,
+      "active": true,
+      "timestamp": "2026-12-09T21:14:24.8117647Z"
+    }
+  ],
+  "generated_at": "2026-12-09T21:14:24.8117647Z"
+}

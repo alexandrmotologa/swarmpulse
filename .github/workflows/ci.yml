@@ -31,3 +31,15 @@ jobs:
 
       - name: Build binary
         run: go build -ldflags="-s -w" -o swarmpulse ./cmd/swarmpulse
+
+      - name: Build and verify Vercel static demo bundle
+        run: |
+          make build-demo
+          cmp -s pkg/cockpit/web/index.html dist-demo/index.html
+          cmp -s pkg/cockpit/web/app.js dist-demo/app.js
+          cmp -s pkg/cockpit/web/style.css dist-demo/style.css
+          test -f dist-demo/swarmpulse.wasm
+          test -f dist-demo/wasm_exec.js
+          test -f dist-demo/demo_runs/langgraph-ping-pong.json
+          test -f dist-demo/demo_runs/crewai-tarjan-deadlock.json
+          test -f dist-demo/demo_runs/autogen-chpi-drift.json

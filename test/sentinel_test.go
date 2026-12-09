@@ -411,6 +411,22 @@ func TestFlightRecorderRoundTrip(t *testing.T) {
 	}
 }
 
+func TestExportDemoBundles(t *testing.T) {
+	outDir := filepath.Join(t.TempDir(), "demo_runs")
+	entries, err := sentinel.ExportDemoBundles(outDir)
+	if err != nil {
+		t.Fatalf("ExportDemoBundles failed: %v", err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 flagship demo bundles, got %d", len(entries))
+	}
+	for _, e := range entries {
+		if e.Messages == 0 || e.Incidents == 0 {
+			t.Fatalf("expected non-zero messages and incidents for %s, got %+v", e.ID, e)
+		}
+	}
+}
+
 func BenchmarkSentinelEvaluate(b *testing.B) {
 	cfg := config.DefaultConfig()
 	engine := sentinel.NewEngine(cfg)
@@ -434,5 +450,45 @@ func BenchmarkSentinelEvaluate(b *testing.B) {
 		if _, err := engine.Evaluate(ctx, msg); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func benchmarkTarjanN(b *testing.B, n int) {
+	adj := make(map[string][]string, n)
+	for i := 0; i < n; i++ {
+		u := fmt.Sprintf("agent-%05d", i)
+		v := fmt.Sprintf("agent-%05d", (i+1)%n)
+		adj[u] = []string{v}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		cycles := sentinel.DetectDeadlocks(adj)
+		if len(cycles) == 0 {
+			b.Fatal("expected cycle")
+		}
+	}
+}
+
+func BenchmarkTarjanDeadlock100(b *testing.B)   { benchmarkTarjanN(b, 100) }
+func BenchmarkTarjanDeadlock1000(b *testing.B)  { benchmarkTarjanN(b, 1000) }
+func BenchmarkTarjanDeadlock10000(b *testing.B) { benchmarkTarjanN(b, 10000) }
+
+func BenchmarkVectorClockTick(b *testing.B) {
+	vc := dag.NewVectorClockManager()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		src := fmt.Sprintf("agent-%d", i%8)
+		dst := fmt.Sprintf("agent-%d", (i+1)%8)
+		_ = vc.Tick("bench-trace", src, dst, nil)
+	}
+}
+
+func BenchmarkHashEmbedder(b *testing.B) {
+	var emb sentinel.HashEmbedder
+	ctx := context.Background()
+	text := "Clarification provided on line 10 for the revised token bucket middleware patch, please confirm the mutex lock."
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = emb.Embed(ctx, text)
 	}
 }

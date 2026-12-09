@@ -33,6 +33,10 @@ func NewHandler(engine *sentinel.Engine) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	mux.HandleFunc("/env.json", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"mode": "server"})
+	})
+
 	mux.HandleFunc("/metrics", metrics.PrometheusHandler(engine.MetricsTracker()))
 
 	// Expose ingestion endpoints directly on the cockpit port as well for single-port ergonomics.

@@ -91,14 +91,20 @@ func ScenarioMessages(name string) ([]ingest.AgentMessage, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "pingpong":
 		return BuildPingPongScenario("swarm-pingpong-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	case "langgraph-ping-pong":
+		return buildFlagshipLangGraphPingPong(), nil
 	case "deadlock":
 		return BuildDeadlockScenario("swarm-deadlock-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	case "crewai-tarjan-deadlock":
+		return buildFlagshipCrewAIDeadlock(), nil
 	case "hallucination":
 		return BuildHallucinationScenario("swarm-chpi-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
+	case "autogen-chpi-drift":
+		return buildFlagshipAutoGenCHPIDrift(), nil
 	case "healthy":
 		return BuildHealthyScenario("swarm-healthy-" + fmt.Sprintf("%d", time.Now().Unix()%10000)), nil
 	default:
-		return nil, fmt.Errorf("unknown scenario %q (valid: pingpong, deadlock, hallucination, healthy)", name)
+		return nil, fmt.Errorf("unknown scenario %q (valid: pingpong, deadlock, hallucination, healthy, langgraph-ping-pong, crewai-tarjan-deadlock, autogen-chpi-drift)", name)
 	}
 }
 

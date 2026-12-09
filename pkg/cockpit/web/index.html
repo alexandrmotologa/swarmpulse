@@ -24,9 +24,9 @@
       </div>
 
       <div class="topbar-controls">
-        <span id="ws-badge" class="status-badge status-live" title="WebSocket stream status">
+        <span id="ws-badge" class="status-badge status-live" title="Telemetry transport status">
           <span class="dot"></span>
-          <span id="ws-status-text">WS Live</span>
+          <span id="ws-status-text">Connecting</span>
         </span>
         <span id="ram-pill" class="meta-pill tabular" title="Resident memory usage against 20 MB budget">RAM: 0.0 MB</span>
 
@@ -37,14 +37,27 @@
         </div>
 
         <div class="action-group">
-          <button type="button" id="btn-sim-pingpong" class="btn btn-secondary">Sim Loop</button>
-          <button type="button" id="btn-sim-deadlock" class="btn btn-secondary">Sim Deadlock</button>
-          <button type="button" id="btn-sim-chpi" class="btn btn-secondary">Sim CHPI</button>
           <a id="btn-export-trace" href="/api/export/trace" download="swarmpulse_trace.jsonl" class="btn btn-secondary">Export Trace</a>
+          <button type="button" id="btn-copy-snippet" class="btn btn-secondary">Copy Docker + OTLP</button>
           <button type="button" id="btn-reset-all" class="btn btn-danger">Reset</button>
         </div>
       </div>
     </header>
+
+    <section class="sandbox-bar" aria-label="Flagship Scenarios and Fault Injection">
+      <div class="sandbox-group">
+        <span class="sandbox-label">Scenarios:</span>
+        <button type="button" class="btn btn-secondary scenario-btn active" data-scenario="langgraph-ping-pong">LangGraph Loop</button>
+        <button type="button" class="btn btn-secondary scenario-btn" data-scenario="crewai-tarjan-deadlock">CrewAI Deadlock</button>
+        <button type="button" class="btn btn-secondary scenario-btn" data-scenario="autogen-chpi-drift">AutoGen CHPI</button>
+      </div>
+      <div class="sandbox-group">
+        <span class="sandbox-label">Inject Fault:</span>
+        <button type="button" id="btn-sim-pingpong" class="btn btn-primary">Inject Loop</button>
+        <button type="button" id="btn-sim-deadlock" class="btn btn-secondary">Trigger Deadlock</button>
+        <button type="button" id="btn-sim-chpi" class="btn btn-secondary">Inject CHPI</button>
+      </div>
+    </section>
 
     <section class="kpi-strip" aria-label="Swarm Telemetry Summary">
       <div class="kpi-card">
@@ -82,9 +95,10 @@
 
       <div class="trace-filter">
         <div class="scrubber-wrap">
+          <button type="button" id="btn-scrubber-play" class="btn btn-secondary btn-compact" aria-label="Play or pause time-travel replay">Play</button>
           <label for="time-scrubber" class="scrubber-label tabular" id="scrubber-readout">Live</label>
           <input id="time-scrubber" type="range" min="0" max="0" value="0" class="scrubber-range" aria-label="Time-travel replay scrubber">
-          <button type="button" id="btn-scrubber-live" class="btn btn-secondary hidden">Live</button>
+          <button type="button" id="btn-scrubber-live" class="btn btn-secondary btn-compact hidden">Live</button>
         </div>
         <label for="trace-select" class="sr-only">Filter by Trace ID</label>
         <select id="trace-select" class="select-input">
@@ -115,7 +129,7 @@
               <canvas id="topology-canvas" aria-label="Force-directed agent topology diagram"></canvas>
               <div id="canvas-empty" class="empty-overlay">
                 <p>No agent traffic recorded yet.</p>
-                <p class="muted">Click <strong>Sim Loop</strong>, <strong>Sim Deadlock</strong>, or <strong>Sim CHPI</strong> above, or stream OTLP spans to <code>POST /v1/traces</code>.</p>
+                <p class="muted">Pick a scenario or click <strong>Inject Loop</strong>, <strong>Trigger Deadlock</strong>, or <strong>Inject CHPI</strong> above.</p>
               </div>
             </div>
           </div>

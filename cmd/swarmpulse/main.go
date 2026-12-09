@@ -51,6 +51,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "swarmpulse cockpit error: %v\n", err)
 			os.Exit(1)
 		}
+	case "export-demo":
+		if err := runExportDemo(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "swarmpulse export-demo error: %v\n", err)
+			os.Exit(1)
+		}
 	case "version", "--version", "-v":
 		fmt.Printf("swarmpulse v%s\n", version)
 	case "help", "--help", "-h":
@@ -72,8 +77,9 @@ Commands:
   monitor    Run live OTLP/HTTP ingestion, transparent proxy, and optional Web Cockpit
   audit      Analyze a recorded multi-agent trace file for loops, deadlocks, and CHPI drift
   test       Run synthetic multi-agent stress test and verify circuit-breaker latency & RSS
-  cockpit    Launch the embedded Web Cockpit (:8585) with optional trace preload
-  version    Print version information`)
+  cockpit      Launch the embedded Web Cockpit (:8585) with optional trace preload
+  export-demo  Generate pre-recorded flagship multi-agent failure bundles for static/Vercel replay
+  version      Print version information`)
 }
 
 func bindCommonFlags(fs *flag.FlagSet, cfg *config.Config) *string {
@@ -523,6 +529,22 @@ func runTest(args []string) error {
 		if rssMB >= 20.0 {
 			return fmt.Errorf("verification failed: memory footprint %.2f MB exceeded 20 MB budget", rssMB)
 		}
+	}
+	return nil
+}
+
+func runExportDemo(args []string) error {
+	fs := flag.NewFlagSet("export-demo", flag.ContinueOnError)
+	outDir := fs.String("out", "dist-demo/demo_runs", "Output directory for pre-recorded demo JSON bundles")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	entries, err := sentinel.ExportDemoBundles(*outDir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		fmt.Printf("[swarmpulse export-demo] wrote %s (%d messages, %d incidents)\n", filepath.Join(*outDir, e.File), e.Messages, e.Incidents)
 	}
 	return nil
 }

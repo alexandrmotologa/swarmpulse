@@ -235,6 +235,47 @@ pre,
   background: rgba(248, 113, 113, 0.25);
 }
 
+.btn-compact {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+.scenario-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+/* Sandbox & Fault Injection Bar */
+.sandbox-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 9px 20px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+.sandbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sandbox-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
 /* KPI Strip */
 .kpi-strip {
   display: grid;
@@ -731,11 +772,15 @@ pre,
 
 @media (max-width: 640px) {
   .topbar,
+  .sandbox-bar,
   .kpi-strip,
   .tab-bar,
   .main-content {
     padding-left: 12px;
     padding-right: 12px;
+  }
+  .scrubber-range {
+    width: 96px;
   }
   .kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
